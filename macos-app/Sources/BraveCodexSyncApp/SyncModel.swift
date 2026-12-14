@@ -1826,7 +1826,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
       showingOperationResult = false
       state = .warning
       primaryStatus = "\(selectedBrowser.name) profile is unavailable"
-      secondaryStatus = alternativeBraveBrowser.map { "\($0.name) is available. Choose it below to use that channel." }
+      secondaryStatus = alternativeBraveBrowser.map { "\($0.name) is available. Choose it as the source to use that channel." }
         ?? "Open \(selectedBrowser.name) once, then refresh, or choose another source."
     } else if selectedTargetID == "codex" && siteStorageEnabled && autoRestartBoth && (sourceBrowserRunning || codexRunning) {
       state = .ready
