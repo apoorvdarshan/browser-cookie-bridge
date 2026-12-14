@@ -28,6 +28,7 @@ body:
       label: Export source
       options:
         - Brave
+        - Brave Beta
         - Chrome
         - Edge
         - Arc
@@ -45,6 +46,7 @@ body:
         - Cursor browser
         - Grok Bot
         - Brave
+        - Brave Beta
         - Chrome
         - Edge
         - Arc
