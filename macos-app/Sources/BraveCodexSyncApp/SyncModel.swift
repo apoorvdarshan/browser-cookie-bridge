@@ -1823,6 +1823,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
       primaryStatus = "Local sync runtime could not be refreshed"
       secondaryStatus = "Reopen the app or install the latest update before syncing"
     } else if sourceProfileMissing {
+      showingOperationResult = false
       state = .warning
       primaryStatus = "\(selectedBrowser.name) profile is unavailable"
       secondaryStatus = alternativeBraveBrowser.map { "\($0.name) is available. Choose it below to use that channel." }
@@ -1893,7 +1894,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
         primaryStatus = "Ready for an explicit cloud upload"
         secondaryStatus = "Only this click sends authenticated state to Browserless \(browserlessRegion.uppercased())"
       }
-    } else if wasSourceProfileMissing {
+    } else if wasSourceProfileMissing && FullDiskAccess.profileExists(browserID: selectedSourceID, home: home) {
       state = .ready
       primaryStatus = "Source profile is available"
       secondaryStatus = "\(selectedBrowser.name) · \(sourceProfileName). Choose what to move, then start a transfer."
