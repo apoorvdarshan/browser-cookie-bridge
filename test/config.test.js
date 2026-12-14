@@ -156,3 +156,49 @@ test("a bundled runtime installs without Swift or Xcode source files", () => {
     fs.rmSync(source, { recursive: true, force: true });
   }
 });
+
+test("every macos-app folder with Swift sources is shipped and copied into the runtime", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "..");
+  const appRoot = path.join(repoRoot, "macos-app");
+  const hasSwift = (directory) => fs.readdirSync(directory, { withFileTypes: true }).some((entry) =>
+    entry.isDirectory() ? hasSwift(path.join(directory, entry.name)) : entry.name.endsWith(".swift"));
+  const swiftFolders = fs.readdirSync(appRoot, { withFileTypes: true })
+    // .build is SwiftPM's git-ignored build output, which can hold generated .swift files.
+    .filter((entry) => entry.isDirectory() && entry.name !== ".build" && hasSwift(path.join(appRoot, entry.name)))
+    .map((entry) => entry.name);
+  assert.ok(swiftFolders.includes("Sources"));
+
+  const packageFiles = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")).files;
+  for (const name of swiftFolders) {
+    assert.ok(packageFiles.includes(`macos-app/${name}`), `package.json "files" is missing macos-app/${name}`);
+  }
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "browser-codex-sync-home-"));
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), "browser-codex-sync-bundle-"));
+  try {
+    for (const directory of ["bin", "src", "extension-template", "node_modules", "macos-app/Resources"]) {
+      fs.mkdirSync(path.join(source, directory), { recursive: true });
+      fs.writeFileSync(path.join(source, directory, "placeholder"), directory);
+    }
+    fs.writeFileSync(path.join(source, "bin", "brave-codex-cookie-sync.js"), "#!/usr/bin/env node\n");
+    for (const file of ["package.json", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "macos-app/Package.swift", "macos-app/Info.plist"]) {
+      fs.writeFileSync(path.join(source, file), file);
+    }
+    for (const name of swiftFolders) {
+      fs.mkdirSync(path.join(source, "macos-app", name, "Placeholder"), { recursive: true });
+      fs.writeFileSync(path.join(source, "macos-app", name, "Placeholder", "Placeholder.swift"), "// placeholder\n");
+    }
+
+    const installed = installRuntime(home, source);
+    for (const name of swiftFolders) {
+      assert.equal(
+        fs.existsSync(path.join(installed, "macos-app", name, "Placeholder", "Placeholder.swift")),
+        true,
+        `installRuntime does not copy macos-app/${name}`,
+      );
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(source, { recursive: true, force: true });
+  }
+});

@@ -169,7 +169,7 @@ export function installRuntime(home, source = projectRoot()) {
   fs.rmSync(appTarget, { recursive: true, force: true });
   if (fs.existsSync(appSource)) {
     fs.mkdirSync(appTarget, { recursive: true, mode: 0o700 });
-    for (const name of ["Sources", "Resources"]) {
+    for (const name of ["Sources", "Resources", "Tests"]) {
       fs.cpSync(path.join(appSource, name), path.join(appTarget, name), { recursive: true, force: true });
     }
     for (const name of ["Package.swift", "Info.plist"]) {
