@@ -668,7 +668,10 @@ struct TargetPicker: View {
             icon: model.browserlessIcon,
             name: "Browserless Cloud",
             selected: model.selectedTargetID == "browserless",
-            disabled: model.isWorking || model.isSyncing || !model.browserlessSourceSupported
+            disabled: model.isWorking || model.isSyncing || !model.browserlessSourceSupported,
+            disabledReason: model.browserlessSourceSupported
+              ? nil
+              : "Browserless Cloud does not support \(model.selectedBrowser.name). Choose another source browser."
           ) { model.selectTarget("browserless") }
         }
         HStack(spacing: 5) {
@@ -722,6 +725,7 @@ struct EndpointButton: View {
   var badge: String? = nil
   let selected: Bool
   let disabled: Bool
+  var disabledReason: String? = nil
   var buttonWidth: CGFloat = 40
   var iconWidth: CGFloat = 31
   var iconHeight: CGFloat = 31
@@ -756,7 +760,7 @@ struct EndpointButton: View {
     .buttonStyle(.plain)
     .disabled(disabled)
     .opacity(disabled && !selected ? 0.52 : 1)
-    .help(disabled && !selected ? "Already selected on the other side" : name)
+    .help(disabled ? (disabledReason ?? (selected ? name : "Already selected on the other side")) : name)
     .accessibilityLabel(name)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }

@@ -1840,7 +1840,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
       primaryStatus = "Turn on Cookies to sync with Cursor"
       secondaryStatus = "Cursor import currently supports cookie sessions only"
     } else if selectedTargetID == "codex" && codexRunning && autoRestartCodex {
-      if state == .ready || primaryStatus == "Quit Codex before syncing" {
+      if state == .ready || primaryStatus == "Quit Codex before syncing" || wasSourceProfileMissing {
         state = .ready
         primaryStatus = "Ready to sync and restart Codex"
         secondaryStatus = "Sync will force quit Codex and reopen it only after a successful transfer"
