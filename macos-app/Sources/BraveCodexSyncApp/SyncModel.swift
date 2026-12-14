@@ -59,6 +59,7 @@ enum FullDiskAccess {
   /// Chromium roots mirrored from src/chromium-reader.js so the app can probe the same file the CLI reads.
   private static let chromiumRoots: [String: (components: [String], directProfile: Bool)] = [
     "brave": (["BraveSoftware", "Brave-Browser"], false),
+    "brave-beta": (["BraveSoftware", "Brave-Browser-Beta"], false),
     "chrome": (["Google", "Chrome"], false),
     "edge": (["Microsoft Edge"], false),
     "arc": (["Arc", "User Data"], false),
@@ -114,13 +115,23 @@ enum FullDiskAccess {
     return false
   }
 
-  static func cookieDatabasePath(browserID: String, home: URL) -> String? {
+  /// Resolves profile metadata only; it never opens a cookie database or changes channels.
+  static func profileDirectory(browserID: String, home: URL) -> URL? {
     guard let root = chromiumRoots[browserID] else { return nil }
     var rootURL = home.appending(path: "Library/Application Support")
     for component in root.components { rootURL.append(path: component) }
+    return root.directProfile ? rootURL : rootURL.appending(path: activeProfileName(root: rootURL))
+  }
+
+  static func profileExists(browserID: String, home: URL) -> Bool {
+    guard let profile = profileDirectory(browserID: browserID, home: home) else { return false }
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: profile.path, isDirectory: &isDirectory) && isDirectory.boolValue
+  }
+
+  static func cookieDatabasePath(browserID: String, home: URL) -> String? {
+    guard let profile = profileDirectory(browserID: browserID, home: home) else { return nil }
     let fileManager = FileManager.default
-    guard fileManager.fileExists(atPath: rootURL.path) else { return nil }
-    let profile = root.directProfile ? rootURL : rootURL.appending(path: activeProfileName(root: rootURL))
     for candidate in ["Network/Cookies", "Cookies"] {
       let path = profile.appending(path: candidate).path
       if fileManager.fileExists(atPath: path) { return path }
@@ -339,6 +350,7 @@ final class SyncModel: ObservableObject {
 
   let browsers = [
     BrowserChoice(id: "brave", name: "Brave", bundleIdentifier: "com.brave.Browser", applicationName: "Brave Browser", extensionURL: "brave://extensions"),
+    BrowserChoice(id: "brave-beta", name: "Brave Beta", bundleIdentifier: "com.brave.Browser.beta", applicationName: "Brave Browser Beta", extensionURL: "brave://extensions"),
     BrowserChoice(id: "chrome", name: "Chrome", bundleIdentifier: "com.google.Chrome", applicationName: "Google Chrome", extensionURL: "chrome://extensions"),
     BrowserChoice(id: "edge", name: "Edge", bundleIdentifier: "com.microsoft.edgemac", applicationName: "Microsoft Edge", extensionURL: "edge://extensions"),
     BrowserChoice(id: "arc", name: "Arc", bundleIdentifier: "company.thebrowser.Browser", applicationName: "Arc", extensionURL: "chrome://extensions"),
@@ -370,6 +382,7 @@ final class SyncModel: ObservableObject {
   @Published var codexRunning = false
   @Published var cursorRunning = false
   @Published var sourceBrowserRunning = false
+  @Published var sourceProfileMissing = false
   /// macOS denied reading the selected browser's cookie store (TCC / Full Disk Access). Set by the native probe
   /// or by a CLI failure that reported the denial; cleared when the probe can read the file again.
   @Published var sourceCookieAccessDenied = false
@@ -453,8 +466,33 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
     isDirectTarget && siteStorageEnabled && sourceBrowserRunning
       && (selectedTargetID == "cursor" || !autoRestartBoth)
   }
+  var browserlessSourceSupported: Bool { selectedSourceID != "comet" && selectedSourceID != "brave-beta" }
   var browserlessBlocked: Bool {
-    isBrowserlessTarget && (!browserlessConfigured || sourceBrowserRunning || selectedSourceID == "comet")
+    isBrowserlessTarget && (!browserlessConfigured || sourceBrowserRunning || !browserlessSourceSupported)
+  }
+  var sourceProfileName: String {
+    FullDiskAccess.profileDirectory(browserID: selectedSourceID, home: home)?.lastPathComponent ?? "Unavailable"
+  }
+  var alternativeBraveBrowser: BrowserChoice? {
+    let alternativeID: String
+    switch selectedSourceID {
+    case "brave": alternativeID = "brave-beta"
+    case "brave-beta": alternativeID = "brave"
+    default: return nil
+    }
+    guard alternativeID != selectedTargetID,
+          FullDiskAccess.profileExists(browserID: alternativeID, home: home) else { return nil }
+    return browsers.first { $0.id == alternativeID }
+  }
+
+  func openSelectedSourceBrowser() {
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: selectedBrowser.bundleIdentifier),
+          NSWorkspace.shared.open(url) else {
+      postNativeAlert(title: "\(selectedBrowser.name) is not installed",
+        message: "Choose an installed source browser above, or install \(selectedBrowser.name) and open it once.",
+        kind: .information)
+      return
+    }
   }
   var cursorHasNoDataSelected: Bool { selectedTargetID == "cursor" && !cookiesEnabled }
   var grokBotHasNoDataSelected: Bool { isGrokBotTarget && !cookiesEnabled }
@@ -464,7 +502,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
   var grokBotSourceAccessBlocked: Bool { isGrokBotTarget && sourceCookieAccessDenied }
   var grokBotBlocked: Bool { grokBotHasNoDataSelected || grokBotSourceAccessBlocked }
   var syncBlocked: Bool {
-    !runtimeReady || directTargetBlocked || sourceSiteDataBlocked || browserlessBlocked || cursorHasNoDataSelected || grokBotBlocked
+    !runtimeReady || sourceProfileMissing || directTargetBlocked || sourceSiteDataBlocked || browserlessBlocked || cursorHasNoDataSelected || grokBotBlocked
   }
   var formattedUploadElapsed: String {
     let minutes = uploadElapsedSeconds / 60
@@ -507,8 +545,8 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
   }
 
   func browserIcon(_ browser: BrowserChoice) -> NSImage {
-    if browser.id == "brave",
-       let bundled = Bundle.main.url(forResource: browser.id, withExtension: "svg", subdirectory: "BrowserIcons"),
+    if browser.id == "brave" || browser.id == "brave-beta",
+       let bundled = Bundle.main.url(forResource: "brave", withExtension: "svg", subdirectory: "BrowserIcons"),
        let image = NSImage(contentsOf: bundled) {
       return image
     }
@@ -1409,7 +1447,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
   }
 
   func refreshBrowserlessPreflight(force: Bool = false) {
-    guard isBrowserlessTarget, selectedSourceID != "comet", !isInspectingBrowserlessProfile else { return }
+    guard isBrowserlessTarget, browserlessSourceSupported, !sourceProfileMissing, !isInspectingBrowserlessProfile else { return }
     if !force, assessedBrowserID == selectedSourceID, browserlessAssessment != nil { return }
     isInspectingBrowserlessProfile = true
     let sourceAtStart = selectedSourceID
@@ -1776,11 +1814,19 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
       $0.bundleIdentifier == selectedBrowser.bundleIdentifier
     }
     guard !isSyncing else { return }
+    let wasSourceProfileMissing = sourceProfileMissing
+    sourceProfileMissing = (isDirectTarget || isBrowserlessTarget || isGrokBotTarget)
+      && !FullDiskAccess.profileExists(browserID: selectedSourceID, home: home)
     refreshSourceCookieAccess()
     if !runtimeReady {
       state = .error
       primaryStatus = "Local sync runtime could not be refreshed"
       secondaryStatus = "Reopen the app or install the latest update before syncing"
+    } else if sourceProfileMissing {
+      state = .warning
+      primaryStatus = "\(selectedBrowser.name) profile is unavailable"
+      secondaryStatus = alternativeBraveBrowser.map { "\($0.name) is available. Choose it below to use that channel." }
+        ?? "Open \(selectedBrowser.name) once, then refresh, or choose another source."
     } else if selectedTargetID == "codex" && siteStorageEnabled && autoRestartBoth && (sourceBrowserRunning || codexRunning) {
       state = .ready
       primaryStatus = "Ready to sync and restart both apps"
@@ -1827,10 +1873,10 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
         secondaryStatus = "Creates an encrypted .bcbx bundle with an embedded decryption key and bundled importer"
       }
     } else if isBrowserlessTarget {
-      if selectedSourceID == "comet" {
+      if !browserlessSourceSupported {
         showingOperationResult = false
         state = .warning
-        primaryStatus = "Comet capture is not supported"
+        primaryStatus = "\(selectedBrowser.name) cloud capture is not supported"
         secondaryStatus = "Choose Brave, Chrome, Edge, Arc, Vivaldi, or Opera for Browserless"
       } else if !browserlessConfigured {
         showingOperationResult = false
@@ -1847,6 +1893,10 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
         primaryStatus = "Ready for an explicit cloud upload"
         secondaryStatus = "Only this click sends authenticated state to Browserless \(browserlessRegion.uppercased())"
       }
+    } else if wasSourceProfileMissing {
+      state = .ready
+      primaryStatus = "Source profile is available"
+      secondaryStatus = "\(selectedBrowser.name) · \(sourceProfileName). Choose what to move, then start a transfer."
     }
   }
 

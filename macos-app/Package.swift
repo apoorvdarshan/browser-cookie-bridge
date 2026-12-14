@@ -13,5 +13,9 @@ let package = Package(
       name: "BraveCodexSyncApp",
       path: "Sources/BraveCodexSyncApp"
     ),
+    .testTarget(
+      name: "BraveCodexSyncAppTests",
+      dependencies: ["BraveCodexSyncApp"]
+    ),
   ]
 )

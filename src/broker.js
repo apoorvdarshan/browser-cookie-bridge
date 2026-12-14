@@ -230,6 +230,7 @@ function timeoutGuidance(state, sourceBrowser, targetBrowser) {
 function browserName(browser) {
   return ({
     brave: "Brave",
+    "brave-beta": "Brave Beta",
     chrome: "Chrome",
     edge: "Edge",
     arc: "Arc",

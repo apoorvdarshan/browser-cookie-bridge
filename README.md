@@ -91,6 +91,18 @@ Browser Cookie Bridge currently ships for macOS. A separate Windows app is being
 
 Some websites bind sessions to a specific device or browser and may ask you to sign in again after a transfer.
 
+## Brave Beta
+
+Brave Beta is a separate source and browser destination. Select **Brave Beta** (the
+**β** badge); its profile stays separate from stable Brave. The app shows a recovery
+action when the selected native-transfer source has no profile. It never changes
+channels automatically.
+
+For the CLI, use `preferences --source brave-beta --target codex`.
+Open Brave Beta once before using it. Browserless Cloud capture remains unavailable
+for Brave Beta until its upstream CLI supports that channel. Existing consent,
+backup, and macOS permission requirements still apply.
+
 ## Requirements
 
 - **macOS 13.5+**

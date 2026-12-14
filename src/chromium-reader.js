@@ -14,6 +14,12 @@ const BROWSERS = {
     safeStorageAccount: "Brave",
     processPattern: /\/Brave Browser\.app\/Contents\/MacOS\/Brave Browser(?:\s|$)/,
   },
+  "brave-beta": {
+    root: ["BraveSoftware", "Brave-Browser-Beta"],
+    safeStorageService: "Brave Safe Storage",
+    safeStorageAccount: "Brave",
+    processPattern: /\/Brave Browser Beta\.app\/Contents\/MacOS\/Brave Browser Beta(?:\s|$)/,
+  },
   chrome: {
     root: ["Google", "Chrome"],
     safeStorageService: "Chrome Safe Storage",
@@ -339,6 +345,7 @@ function readSafeStoragePassword(definition, browser) {
 }
 
 function activeProfileName(root) {
+  if (!fs.existsSync(root)) return "Default";
   try {
     const localState = JSON.parse(fs.readFileSync(path.join(root, "Local State"), "utf8"));
     const lastUsed = localState.profile?.last_used;
@@ -359,5 +366,5 @@ function chromiumToUnixSeconds(value) {
 }
 
 function browserDisplayName(browser) {
-  return ({ brave: "Brave", chrome: "Chrome", edge: "Edge", arc: "Arc", vivaldi: "Vivaldi", opera: "Opera", comet: "Comet" })[browser] || browser;
+  return ({ brave: "Brave", "brave-beta": "Brave Beta", chrome: "Chrome", edge: "Edge", arc: "Arc", vivaldi: "Vivaldi", opera: "Opera", comet: "Comet" })[browser] || browser;
 }
