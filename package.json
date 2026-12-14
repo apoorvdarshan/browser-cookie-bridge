@@ -52,6 +52,7 @@
     "macos-app/Info.plist",
     "macos-app/Resources",
     "macos-app/Sources",
+    "macos-app/Tests",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"

@@ -458,6 +458,7 @@ struct ContentView: View {
       .buttonStyle(.plain)
       .foregroundStyle(.secondary)
       .help("Refresh status")
+      .accessibilityLabel("Refresh status")
       if !model.isDirectTarget && !model.isBrowserlessTarget && !model.isGrokBotTarget {
         Button("Extension setup…") { showingSetup = true }
           .controlSize(.small)
@@ -478,6 +479,9 @@ struct SyncPanel: View {
           SourcePicker()
           RelayPath(active: model.isSyncing)
           TargetPicker()
+        }
+        if model.sourceProfileMissing {
+          SourceProfileNotice()
         }
         Divider().opacity(0.65)
         VStack(spacing: 8) {
@@ -513,7 +517,7 @@ struct SyncPanel: View {
             .buttonStyle(.borderedProminent)
             .tint(model.isBrowserlessTarget && model.isSyncing ? Theme.active : Theme.accent)
             .disabled(
-              model.uploadCanceling
+              model.uploadCanceling || model.sourceProfileMissing
                 || (model.isSyncing && !model.isBrowserlessTarget)
                 || (!model.isSyncing && model.syncBlocked
                     && !(model.isBrowserlessTarget && !model.browserlessConfigured)
@@ -555,10 +559,11 @@ struct SyncPanel: View {
     if model.isBrowserlessTarget && model.uploadCanceling { return "Canceling…" }
     if model.isBrowserlessTarget && model.isSyncing { return "Cancel upload" }
     if model.isSyncing { return "Syncing…" }
+    if model.sourceProfileMissing { return "Choose source profile" }
     if model.cursorHasNoDataSelected || model.grokBotHasNoDataSelected { return "Turn on Cookies" }
     if model.directTargetBlocked { return "Close \(model.targetName) first" }
     if model.isBrowserlessTarget && !model.browserlessConfigured { return "Connect Browserless" }
-    if model.isBrowserlessTarget && model.selectedSourceID == "comet" { return "Choose another browser" }
+    if model.isBrowserlessTarget && !model.browserlessSourceSupported { return "Choose another browser" }
     if model.isBrowserlessTarget && model.sourceBrowserRunning { return "Close \(model.selectedBrowser.name) first" }
     if model.grokBotSourceAccessBlocked { return "Open Full Disk Access settings" }
     return model.isGrokBotTarget ? "Create transfer file" : model.isBrowserlessTarget ? "Upload now" : "Sync now"
@@ -571,6 +576,38 @@ struct SyncPanel: View {
     return model.isBrowserlessTarget ? "icloud.and.arrow.up.fill" : model.isGrokBotTarget ? "arrow.up.doc.fill" : "arrow.triangle.2.circlepath"
   }
 
+}
+
+/// Recovery stays beside the choice that needs attention, with an explicit channel switch.
+struct SourceProfileNotice: View {
+  @EnvironmentObject private var model: SyncModel
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 10) {
+      Image(systemName: "folder.badge.questionmark")
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 6) {
+        Text("No profile was found for the selected source.")
+          .font(.callout)
+          .fixedSize(horizontal: false, vertical: true)
+        HStack {
+          if let alternative = model.alternativeBraveBrowser {
+            Button("Use \(alternative.name)") { model.selectSource(alternative.id) }
+          } else {
+            Button("Open \(model.selectedBrowser.name)") { model.openSelectedSourceBrowser() }
+          }
+          Button("Refresh status") { model.refresh() }
+        }
+        .controlSize(.small)
+        .disabled(model.isWorking || model.isSyncing)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+  }
 }
 
 struct SourcePicker: View {
@@ -603,6 +640,7 @@ struct SourcePicker: View {
     EndpointButton(
       icon: model.browserIcon(browser),
       name: browser.name,
+      badge: browser.id == "brave-beta" ? "β" : nil,
       selected: model.selectedSourceID == browser.id,
       disabled: model.isWorking || model.isSyncing || model.selectedTargetID == browser.id
     ) { model.selectSource(browser.id) }
@@ -630,7 +668,10 @@ struct TargetPicker: View {
             icon: model.browserlessIcon,
             name: "Browserless Cloud",
             selected: model.selectedTargetID == "browserless",
-            disabled: model.isWorking || model.isSyncing || model.selectedSourceID == "comet"
+            disabled: model.isWorking || model.isSyncing || !model.browserlessSourceSupported,
+            disabledReason: model.browserlessSourceSupported
+              ? nil
+              : "Browserless Cloud does not support \(model.selectedBrowser.name). Choose another source browser."
           ) { model.selectTarget("browserless") }
         }
         HStack(spacing: 5) {
@@ -671,6 +712,7 @@ struct TargetPicker: View {
     EndpointButton(
       icon: model.browserIcon(browser),
       name: browser.name,
+      badge: browser.id == "brave-beta" ? "β" : nil,
       selected: model.selectedTargetID == browser.id,
       disabled: model.isWorking || model.isSyncing || model.selectedSourceID == browser.id
     ) { model.selectTarget(browser.id) }
@@ -680,8 +722,10 @@ struct TargetPicker: View {
 struct EndpointButton: View {
   let icon: NSImage
   let name: String
+  var badge: String? = nil
   let selected: Bool
   let disabled: Bool
+  var disabledReason: String? = nil
   var buttonWidth: CGFloat = 40
   var iconWidth: CGFloat = 31
   var iconHeight: CGFloat = 31
@@ -694,6 +738,16 @@ struct EndpointButton: View {
         .scaledToFit()
         .frame(width: iconWidth, height: iconHeight)
         .frame(width: buttonWidth, height: 40)
+        .overlay(alignment: .bottomTrailing) {
+          if let badge {
+            Text(badge)
+              .font(.system(size: 10, weight: .bold))
+              .foregroundStyle(.primary)
+              .padding(.horizontal, 3)
+              .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 3))
+              .accessibilityHidden(true)
+          }
+        }
         .background(
           selected ? Theme.accent.opacity(0.13) : Color.primary.opacity(0.025),
           in: RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -706,7 +760,7 @@ struct EndpointButton: View {
     .buttonStyle(.plain)
     .disabled(disabled)
     .opacity(disabled && !selected ? 0.52 : 1)
-    .help(disabled && !selected ? "Already selected on the other side" : name)
+    .help(disabled ? (disabledReason ?? (selected ? name : "Already selected on the other side")) : name)
     .accessibilityLabel(name)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }

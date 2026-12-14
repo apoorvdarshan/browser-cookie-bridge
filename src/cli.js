@@ -435,7 +435,9 @@ function browserlessPreflight() {
   assertMacOS();
   const config = readConfig();
   const source = config.sourceBrowser || "brave";
-  if (source === "comet") throw new Error("Comet is not supported by Browserless profile capture yet.");
+  if (source === "comet" || source === "brave-beta") {
+    throw new Error(`${source === "comet" ? "Comet" : "Brave Beta"} is not supported by Browserless profile capture yet.`);
+  }
   const local = readChromiumProfile({ browser: source, imports: { cookies: false, history: false } });
   const assessment = inspectBrowserlessProfile({ profilePath: local.profilePath });
   console.log(JSON.stringify({ browser: source, profileName: local.profileName, ...assessment }));
