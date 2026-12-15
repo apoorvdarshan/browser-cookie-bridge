@@ -18,7 +18,9 @@ Use another port when needed:
 PORT=4173 npm run web
 ```
 
-The site has no runtime dependencies, analytics, forms, or remote font requests. `server.js` uses Node's built-in HTTP server for local preview only; any static host can serve the contents of this folder.
+The site has no runtime dependencies, forms, or remote font requests. `server.js` uses Node's built-in HTTP server for local preview only; any static host can serve the contents of this folder.
+
+Cloudflare adds its Web Analytics script (`static.cloudflareinsights.com/beacon.min.js`) to every page it serves on the production domain, so local previews don't load it. The privacy policy describes what it collects.
 
 The footer's visitor count comes from the shared counter at https://visits.apoorvdarshan.com. `script.js` requests it only on the deployed HTTPS site, so local previews show no count; the privacy policy describes what the counter stores.
 
