@@ -1669,6 +1669,18 @@ h3 {
   font-size: 9px;
 }
 
+/* The visitor count's line is reserved up front, so the count fades in without moving anything. */
+.footer-visits {
+  display: block;
+  min-height: 1.6em;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.footer-visits.is-visible {
+  opacity: 1;
+}
+
 .footer-column {
   display: flex;
   flex-direction: column;

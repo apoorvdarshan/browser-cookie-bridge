@@ -94,3 +94,51 @@ installTabs.forEach((tab, index) => {
 document.querySelectorAll("[data-year]").forEach((year) => {
   year.textContent = String(new Date().getFullYear());
 });
+
+// Public visitor count in the footer, from the shared counter at visits.apoorvdarshan.com.
+// Runs only on the deployed site and counts this browser at most once a day; until the count
+// loads, or if it can't, the footer shows nothing.
+const VISITS_URL = "https://visits.apoorvdarshan.com/v1/browser-cookie-bridge";
+const VISIT_DAY_KEY = "visit-day";
+
+function loadVisits(onCount) {
+  if (location.protocol !== "https:" || /^(localhost|127\.|\[::1\])/.test(location.hostname)) return;
+
+  const today = new Date().toISOString().slice(0, 10);
+  let counted;
+
+  try {
+    counted = window.localStorage.getItem(VISIT_DAY_KEY) === today;
+  } catch {
+    // Storage is blocked: only read the count, so this browser can't inflate it.
+    counted = true;
+  }
+
+  fetch(VISITS_URL, { method: counted ? "GET" : "POST", headers: { Accept: "application/json" } })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => {
+      if (!Number.isInteger(data?.visits) || data.visits <= 0) return;
+
+      try {
+        window.localStorage.setItem(VISIT_DAY_KEY, today);
+      } catch {
+        // Storage is blocked: still show the count.
+      }
+
+      onCount(data.visits);
+    })
+    .catch(() => {});
+}
+
+const visitCounts = document.querySelectorAll("[data-visits]");
+
+if (visitCounts.length > 0) {
+  loadVisits((visits) => {
+    const label = `${new Intl.NumberFormat("en-US").format(visits)} ${visits === 1 ? "visitor" : "visitors"}`;
+
+    visitCounts.forEach((count) => {
+      count.textContent = label;
+      count.classList.add("is-visible");
+    });
+  });
+}

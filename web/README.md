@@ -20,6 +20,8 @@ PORT=4173 npm run web
 
 The site has no runtime dependencies, analytics, forms, or remote font requests. `server.js` uses Node's built-in HTTP server for local preview only; any static host can serve the contents of this folder.
 
+The footer's visitor count comes from the shared counter at https://visits.apoorvdarshan.com. `script.js` requests it only on the deployed HTTPS site, so local previews show no count; the privacy policy describes what the counter stores.
+
 ## Deploy
 
 The production site uses Cloudflare Workers Static Assets on `cookiebridge.apoorvdarshan.com`:
