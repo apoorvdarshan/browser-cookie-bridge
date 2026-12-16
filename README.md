@@ -4,20 +4,28 @@
 
 <h1>Browser Cookie Bridge</h1>
 
-<strong>Keep your signed-in sessions when you switch browsers on your Mac.</strong>
+<strong>Move signed-in sessions locally—or explicitly upload one to Browserless Cloud.</strong>
 
-<p>Copy cookies between Chromium browsers or into the built-in browser in ChatGPT Codex or Cursor. Local transfers stay on your Mac. Grok Bot and Browserless Cloud are separate, manual options.</p>
+<p>Brave, Chrome, Edge, Arc, Vivaldi, Opera, and Comet · ChatGPT Codex and experimental Cursor browser import · encrypted Grok Bot <code>.bcbx</code> export · optional Browserless authenticated profiles.</p>
 
 <p>
   <img src="https://img.shields.io/badge/macOS-13.5%2B-111111?logo=apple&logoColor=white" alt="macOS 13.5+" />
+  <img src="https://img.shields.io/badge/Swift-6-8E2735?logo=swift&logoColor=white" alt="Swift 6" />
+  <img src="https://img.shields.io/badge/Node.js-24%2B-3C873A?logo=nodedotjs&logoColor=white" alt="Node.js 24+" />
+  <img src="https://img.shields.io/badge/Homebrew-Cask-FBB040?logo=homebrew&logoColor=black" alt="Homebrew Cask" />
   <a href="https://www.npmjs.com/package/browser-cookie-bridge"><img src="https://img.shields.io/npm/v/browser-cookie-bridge?logo=npm&color=CB3837" alt="browser-cookie-bridge on npm" /></a>
+  <img src="https://img.shields.io/badge/local--first-cloud%20optional-C68B3C" alt="Local-first, cloud optional" />
+  <img src="https://img.shields.io/github/stars/apoorvdarshan/browser-cookie-bridge?logo=github&color=C68B3C" alt="GitHub stars" />
+  <a href="https://www.producthunt.com/products/browser-cookie-bridge-2"><img src="https://img.shields.io/badge/Product%20Hunt-View%20launch-DA552F?logo=producthunt&logoColor=white" alt="Browser Cookie Bridge on Product Hunt" /></a>
+  <a href="https://tally.so/r/J9j0D4"><img src="https://img.shields.io/badge/Windows-Join%20waitlist-8E2735?logo=windows&logoColor=white" alt="Join the Browser Cookie Bridge Windows waitlist" /></a>
   <img src="https://img.shields.io/badge/license-MIT-3DA639" alt="MIT License" />
 </p>
 
 <p>
   <a href="#installation"><b>Install</b></a> ·
-  <a href="#setup">Setup by destination</a> ·
-  <a href="#cli">CLI</a> ·
+  <a href="https://github.com/apoorvdarshan/homebrew-tap">Homebrew</a> ·
+  <a href="https://github.com/apoorvdarshan/browser-cookie-bridge/releases/latest">DMG</a> ·
+  <a href="https://www.npmjs.com/package/browser-cookie-bridge">npm</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#security--privacy">Security</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
@@ -40,36 +48,40 @@
 
 ---
 
-## Start here
+> **Version 1.5.2:** Grok Bot `.bcbx` bundles embed the decryption key, so import needs no passphrase—treat the file as credentials because anyone with it can decrypt the cookies. Version 1.5.1 restored the [Product Hunt](https://www.producthunt.com/products/browser-cookie-bridge-2) launch link. Version 1.5.0 added experimental Cursor browser import and encrypted Grok Bot `.bcbx` export. Cursor is destination-only and currently imports cookie sessions into its dedicated browser partition. Attach the `.bcbx` file to any Grok Bot and paste the prompt; the bundled importer decrypts automatically. Cookie values must never be logged or pasted into chat. The optional Codex restart flow from 1.4.0 is unchanged and remains off by default.
 
-On **macOS 13.5 or later**, use either DMG above or install with Homebrew:
+## Why Browser Cookie Bridge
 
-```bash
-brew install --cask apoorvdarshan/tap/browser-cookie-bridge
-```
+Signing into the same sites across several browsers is repetitive. Export files are awkward, password managers do not move active sessions, and embedded app browsers do not always offer an import button.
 
-Open **Browser Cookie Bridge** from Applications. Your source can be Brave, Brave Beta, Chrome, Edge, Arc, Vivaldi, Opera, or Perplexity Comet. Choose a destination below to see what needs to be open or closed.
+Browser Cookie Bridge gives those browser profiles a small, native control panel. Local browser, Codex, and Cursor transfers stay on the Mac. Grok Bot uses an encrypted transfer file with an embedded decryption key that you attach yourself. If you explicitly select Browserless Cloud and click Upload, the app can instead send authenticated profile state to your own Browserless account.
 
-| Destination | Before you start | Where the data goes |
-|---|---|---|
-| [Another browser](#browser--browser) | Keep both browsers open. Each needs its own extension. | A different browser on this Mac |
-| [ChatGPT Codex or Cursor](#browser--chatgpt-codex-or-cursor) | Quit the destination app. For Codex **Full site data**, quit the source too. | The app’s built-in browser. Cursor support is experimental and limited to cookies. |
-| [Grok Bot](#browser--grok-bot-encrypted-bcbx) | Review which domains to include. | A local file that leaves your Mac when you attach it to a bot |
-| [Browserless Cloud](#browser--browserless-cloud-optional) | Quit the source browser and review the upload warning. | A profile in your Browserless account |
+## Windows waitlist
 
-> [!WARNING]
-> **Session cookies can give someone access to your accounts.** Use only profiles you own and trust. Grok Bot bundles include their own decryption key, so anyone with the file can read the cookies. Direct imports into Codex and Cursor can leave cookies readable in plaintext. Review [security and privacy](#security--privacy) before transferring sensitive sessions.
+Browser Cookie Bridge currently ships for macOS. A separate Windows app is being explored, with demand guiding whether it moves into active development. If you use Windows, [join the early-access waitlist](https://tally.so/r/J9j0D4) and tell us which browsers and transfer paths matter to you.
 
-For a one-time local transfer, check **Sync at login** (on by default) and **Daily sync** (off by default). Turn both off to prevent future automatic transfers. Start with a disposable profile and leave **History URLs** and **Full site data** off.
+## Features
 
-Using Windows? [Join the early-access waitlist](https://tally.so/r/J9j0D4) and tell us which browsers you use. The app currently ships for macOS only.
+- 🍪 **Cookie and session transfer** — cookies are enabled by default, including supported domain, path, expiry, security, `SameSite`, and partition attributes.
+- 🗃️ **Optional full site data for Codex** — replace Codex's compatible Local Storage, IndexedDB, Session Storage, service-worker, and related origin stores from a closed source profile, with backup and rollback. Off by default.
+- 🌐 **Seven Chromium browsers** — Brave, Chrome, Edge, Arc, Vivaldi, Opera, and Perplexity Comet can be sources or destinations. Brave Beta is supported as its own channel.
+- ✨ **ChatGPT Codex and experimental Cursor import** — merge cookie sessions into either app's built-in browser; Codex also supports optional history and full site data. Both are destination-only. Cursor import is experimental: it writes only to Cursor's dedicated `Partitions/cursor-browser` profile and refuses unknown schemas.
+- 🤖 **Encrypted Grok Bot transfer (`.bcbx`)** — export cookie sessions into a local encrypted bundle with an embedded decryption key and bundled importer. The destination tile uses the official Grok Bot app icon. Attach the file to any Grok Bot; the importer runs on the cloud computer only. Manual only.
+- 🔁 **Optional Codex restart** — manual Sync can force quit a running Codex instance and reopen it only after a successful local transfer; off by default.
+- 🔄 **Optional two-app restart** — Full site data can force quit the selected source browser and Codex, then reopen only the apps that were running after a successful transfer; off by default.
+- ☁️ **Optional Browserless upload** — create or refresh a Browserless authenticated profile with cookies, local storage, and IndexedDB; see a local size preflight, live progress, cancellation, and post-upload verification.
+- 🕘 **Background automation** — sync when you sign in, at a fixed daily time, or whenever you choose.
+- ◉ **Native menu-bar app** — closing the window removes the Dock icon while the helper continues running.
+- 🧯 **Backup and rollback** — the destination app browser's database is backed up, modified on a separate copy, integrity-checked, and restored if replacement fails.
+- ⬆️ **Built-in updates** — checks for GitHub releases, verifies the DMG checksum, installs in place, and relaunches the app.
+- 🔒 **Local-first** — local paths use no account, analytics, cookie logs, or remote relay; Grok Bot writes an encrypted file you attach yourself; the separate Browserless path runs only after explicit selection and confirmation.
 
 ## What it transfers
 
 | Data | Support | Notes |
 |---|---:|---|
-| **Cookies and sessions** | ✅ Default | Copies cookie values and supported domain, path, expiry, security, `SameSite`, and partition attributes |
-| **Full site data → Codex** | Optional | Backs up Codex, then replaces compatible Local Storage, IndexedDB, Session Storage, service-worker data, and related stores from a closed Chromium profile |
+| **Cookies and sessions** | ✅ Default | Transfers supported cookie values and attributes |
+| **Full site data → Codex** | Optional | Replaces compatible origin storage from a closed Chromium profile; backs up Codex first |
 | **Encrypted Grok Bot export** | Manual | Cookie sessions only, written to a local `.bcbx` file; history and full site data are excluded |
 | **History URLs** | ◐ Optional | Supported for browser and Codex targets; excluded for Cursor and Grok Bot. Original visit times and page titles cannot be preserved |
 | **Local storage and IndexedDB** | ◐ Optional | Full site data into Codex, or an explicit Browserless authenticated-profile upload |
@@ -100,9 +112,13 @@ The DMG is self-contained. Node.js 24+ and Xcode Command Line Tools are required
 
 ## Installation
 
-### Via Homebrew
+### Via Homebrew — recommended
 
-Use the [command above](#start-here) to install from the [Homebrew tap](https://github.com/apoorvdarshan/homebrew-tap). Homebrew selects the correct Apple-silicon or Intel DMG, verifies its SHA-256
+```bash
+brew install --cask apoorvdarshan/tap/browser-cookie-bridge
+```
+
+Homebrew selects the correct Apple-silicon or Intel DMG, verifies its SHA-256
 checksum, and installs the signed and notarized app into `/Applications`.
 
 ### Download a DMG — recommended
@@ -158,8 +174,6 @@ Cursor support is experimental and currently limited to cookie sessions in its d
 
 An open destination app blocks the transfer. The optional **Restart Codex automatically** setting applies only to a manual Codex sync: it force quits Codex, waits for its database to close, and reopens Codex only after the transfer succeeds. Cursor must be quit manually. Scheduled and login syncs never force quit either app.
 
-For **Full site data**, the optional two-app restart setting force quits both the source browser and Codex. After a successful transfer it reopens only the apps that were running. This setting is off by default. Save your work before enabling either restart option.
-
 ### Browser → Grok Bot (encrypted `.bcbx`)
 
 No browser extension is needed for this path.
@@ -214,8 +228,6 @@ The official CLI records the Browserless upload-disclaimer acceptance timestamp 
 
 ## Usage
 
-Closing the window hides the Dock icon while the menu-bar helper keeps running. Use the menu bar to check status or reopen the app.
-
 | Control | What it does |
 |---|---|
 | **Export from** | Selects the browser whose data will be read |
@@ -232,14 +244,6 @@ Closing the window hides the Dock icon while the menu-bar helper keeps running. 
 Automation uses the saved source, destination, and data choices for local transfers. A scheduled embedded-browser sync safely exits without making changes when its destination app is open. Browserless cloud uploads and Grok Bot `.bcbx` exports are always manual.
 
 ## CLI
-
-With Node.js 24 or later, preview the available commands without starting a transfer:
-
-```bash
-npx browser-cookie-bridge --help
-```
-
-The reference below assumes the executable is on your `PATH`. With `npx`, prefix each command as shown above. Square brackets mark optional arguments.
 
 ```bash
 browser-cookie-bridge install-app [--no-open] [--replace-system-from-source]
@@ -258,8 +262,6 @@ browser-cookie-bridge remove-schedule
 Supported source IDs are `brave`, `brave-beta`, `chrome`, `edge`, `arc`, `vivaldi`, `opera`, and `comet`. Target IDs are the same plus `codex`, `cursor`, `browserless`, and `grok-bot`. The same browser cannot be both endpoints. Cursor import currently supports cookies only. Grok Bot export requires `--output /path/GrokBot-Import.bcbx` and writes cookies only; `--grok-bot-domains` optionally limits the bundle. The bundle includes an embedded decryption key—treat it as credentials and never paste cookie values into chat. Browserless requires `BROWSERLESS_TOKEN` and the explicit `--allow-cloud-upload` flag; the native app supplies the token from Keychain without placing it in the OS command line or app configuration.
 
 ## How it works
-
-Local transfers require no account with Browser Cookie Bridge and use no analytics or remote relay. If a direct database replacement fails, the app restores the backup.
 
 | Path | Transfer method |
 |---|---|
@@ -287,16 +289,6 @@ Cookies are credentials. Review the source, protect your macOS account, and tran
 Found a vulnerability? Read [SECURITY.md](SECURITY.md) and report it privately. Do not open a public issue or include real browser data.
 
 ## Releases
-
-<details>
-<summary>Earlier changes to session transfers (1.4.0–1.5.2)</summary>
-
-- **1.5.2:** Grok Bot bundles began including the decryption key. No passphrase is needed. Never log or paste cookie values into chat.
-- **1.5.1:** Restored the [Product Hunt launch link](https://www.producthunt.com/products/browser-cookie-bridge-2).
-- **1.5.0:** Added experimental Cursor import and encrypted Grok Bot export.
-- **1.4.0:** Added optional automatic Codex restart, disabled by default.
-
-</details>
 
 Pushing a semantic version tag runs tests, validates that package and app versions match, builds separate Apple-silicon and Intel DMGs, publishes to npm, and creates a GitHub Release with the tarball, DMGs, and SHA-256 files attached.
 
@@ -346,8 +338,6 @@ npm run web
 </a>
 
 ## License
-
-See [third-party notices](THIRD_PARTY_NOTICES.md) for Browserless CLI licensing.
 
 [MIT](LICENSE) © 2026 [Apoorv Darshan](https://github.com/apoorvdarshan)
 
