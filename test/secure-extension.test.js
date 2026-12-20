@@ -4,6 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
 import { createBroker } from "../src/broker.js";
+import { transferSummary } from "../src/cli.js";
 
 const key = Buffer.alloc(32, 17).toString("base64");
 const token = "synthetic-local-test-token";
@@ -12,7 +13,7 @@ const fixture = {
   hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax", session: true, storeId: "source-store",
 };
 
-function worker({ browser, port, cookies = [], history = [], resultOverride = {}, workerKey = key, afterWrite = () => {} }) {
+function worker({ browser, port, cookies = [], history = [], resultOverride = {}, workerKey = key, afterWrite = () => {}, getStores }) {
   const writes = [], queries = [], historyWrites = [], wire = [];
   const listener = { addListener() {} };
   const context = vm.createContext({
@@ -26,6 +27,7 @@ function worker({ browser, port, cookies = [], history = [], resultOverride = {}
       runtime: { onInstalled: listener, onStartup: listener },
       alarms: { onAlarm: listener, create() {} },
       cookies: {
+        getAllCookieStores: getStores ?? (async () => [{ id: "target-store" }, { id: "chosen-target" }]),
         async getAll(query) {
           queries.push(query);
           return cookies.filter((cookie) => (!query.domain || cookie.domain === query.domain || cookie.domain.endsWith(`.${query.domain}`))
@@ -55,14 +57,14 @@ function worker({ browser, port, cookies = [], history = [], resultOverride = {}
   return { run: () => context.runSync(), writes, queries, historyWrites, wire };
 }
 
-async function transfer(t, { cookies = [fixture], options = {}, sourceHistory = [], resultOverride, workerKey } = {}) {
+async function transfer(t, { cookies = [fixture], options = {}, sourceHistory = [], resultOverride, workerKey, getStores } = {}) {
   const events = [];
   const broker = createBroker({ token, port: 0, sourceBrowser: "brave", targetBrowser: "chrome",
     imports: { cookies: true, history: sourceHistory.length > 0 }, transferOptions: options, onEvent: (event) => events.push(event), timeoutMs: 5000 });
   t.after(() => broker.close());
   const port = await broker.listen();
   const source = worker({ browser: "brave", port, cookies, history: sourceHistory });
-  const target = worker({ browser: "chrome", port, resultOverride, workerKey });
+  const target = worker({ browser: "chrome", port, resultOverride, workerKey, getStores });
   await source.run();
   await target.run();
   const result = await broker.completion;
@@ -94,6 +96,23 @@ test("preview scopes source reads and performs zero native writes", async (t) =>
   assert.equal(target.writes.length, 0);
   assert.equal(target.historyWrites.length, 0);
   assert.ok(source.queries.every((query) => query.domain === "example.test" && query.storeId === "source-store"));
+});
+
+test("preview and import block unavailable destination stores before any cookie or history write", async (t) => {
+  for (const dryRun of [true, false]) {
+    for (const getStores of [async () => [{ id: "other" }], async () => { throw new Error("Permission denied"); }]) {
+      const { result, target } = await transfer(t, {
+        options: { dryRun, targetStoreId: "missing" }, getStores,
+        sourceHistory: [{ url: "https://example.test/page" }],
+      });
+      assert.equal(result.dryRun, dryRun);
+      assert.equal(result.blocked, true);
+      assert.deepEqual(result.reasons, { target_store_unavailable: 1 });
+      assert.match(transferSummary(result), /Destination cookie store unavailable/);
+      assert.equal(target.writes.length, 0);
+      assert.equal(target.historyWrites.length, 0);
+    }
+  }
 });
 
 test("partitioned and ordinary cookies retain distinct identities with explicit destination store", async (t) => {

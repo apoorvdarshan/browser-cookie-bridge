@@ -119,9 +119,10 @@ export function updatePreferences({
     rememberedImports.history = config.imports?.history === true;
     rememberedImports.siteStorage = config.imports?.siteStorage === true;
   }
-  const leavingCursor = previousTarget === "cursor" && targetBrowser !== "cursor";
-  const effectiveHistory = leavingCursor ? rememberedImports.history : Boolean(history);
-  const effectiveSiteStorage = leavingCursor ? rememberedImports.siteStorage : Boolean(siteStorage);
+  // Restore a remembered choice only when the caller omitted that option.
+  const defaults = previousTarget === "cursor" ? rememberedImports : config.imports;
+  const effectiveHistory = history ?? (defaults?.history === true);
+  const effectiveSiteStorage = siteStorage ?? (defaults?.siteStorage === true);
   config.sourceBrowser = sourceBrowser;
   config.targetBrowser = targetBrowser;
   config.imports = {

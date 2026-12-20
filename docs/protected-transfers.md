@@ -26,6 +26,8 @@ This version does not discover or pair several profiles of the same browser.
 `--source-store ID` and `--target-store ID` select stores available to those
 extension contexts; they do not select a different browser profile. Source store
 IDs are never copied to the destination implicitly.
+Preview and import both check that the selected destination store is available.
+If the browser cannot confirm it, the transfer stops before writing cookies or history.
 
 An empty domain option is rejected. Omitting `--domains` includes all cookies
 readable by the source extension. Domain matching includes the named host and its

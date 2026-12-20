@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -157,8 +158,6 @@ test("Cursor is a direct destination without history or an extension", () => {
       sourceBrowser: "brave",
       targetBrowser: "codex",
       cookies: true,
-      history: false,
-      siteStorage: false,
       menuBar: true,
       openAtLogin: true,
       autoCheckUpdates: true,
@@ -168,6 +167,25 @@ test("Cursor is a direct destination without history or an extension", () => {
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("leaving Cursor honors explicit CLI choices and restores only omitted options", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "browser-choices-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  installConfig({ home });
+  const preferences = (...args) => execFileSync(process.execPath, [
+    path.resolve(import.meta.dirname, "../bin/brave-codex-cookie-sync.js"), "preferences", ...args,
+  ], { env: { ...process.env, HOME: home } });
+  preferences("--target", "codex", "--history", "on", "--site-storage", "on");
+  preferences("--target", "cursor");
+  installConfig({ home });
+  preferences("--target", "chrome", "--history", "off");
+  const updated = readConfig(home);
+  assert.equal(updated.imports.history, false);
+  assert.equal(updated.imports.siteStorage, true);
+  preferences("--target", "cursor");
+  preferences("--target", "codex", "--site-storage", "off");
+  assert.deepEqual(readConfig(home).rememberedImports, { history: false, siteStorage: false });
 });
 
 test("a bundled runtime installs without Swift or Xcode source files", () => {

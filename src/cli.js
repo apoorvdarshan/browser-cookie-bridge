@@ -146,8 +146,8 @@ function preferences(args) {
   const existing = readConfig();
   const config = updatePreferences({
     cookies: booleanFlag(args, "--cookies", existing.imports?.cookies !== false),
-    history: booleanFlag(args, "--history", existing.imports?.history === true),
-    siteStorage: booleanFlag(args, "--site-storage", existing.imports?.siteStorage === true),
+    history: booleanFlag(args, "--history"),
+    siteStorage: booleanFlag(args, "--site-storage"),
     sourceBrowser: stringFlag(args, "--source", existing.sourceBrowser || "brave"),
     targetBrowser: stringFlag(args, "--target", existing.targetBrowser || "codex"),
     menuBar: booleanFlag(args, "--menu-bar", existing.ui?.menuBar === true),
@@ -432,8 +432,8 @@ async function sync(args, { signal } = {}) {
     await broker.listen();
     const result = await broker.completion;
     console.log(`BCB_RECEIPT ${JSON.stringify({ protocolVersion: 2, ...result })}`);
+    if (result.blocked) throw new Error(transferSummary(result));
     console.log(transferSummary(result));
-    if (result.blocked) throw new Error("Transfer stopped before writing: unsupported cookie attributes. Review the aggregate receipt.");
     return result;
   } finally {
     signal?.removeEventListener("abort", cancel);
@@ -514,6 +514,9 @@ export function directTargetSummary(result) {
 }
 
 export function transferSummary(result) {
+  if (result.blocked && result.reasons?.target_store_unavailable) {
+    return "Destination cookie store unavailable. Check --target-store and browser permissions. No cookie or history writes were attempted.";
+  }
   if (result.blocked) return `Transfer blocked before writing: ${result.unsupported} unsupported cookies. No cookie or history writes were attempted.`;
   if (result.dryRun) return `Preview complete: ${result.planned} cookies and ${result.historyPlanned} history URLs are compatible; no writes were attempted.`;
   const failures = result.failed + result.historyFailed;
@@ -652,7 +655,8 @@ function integerFlag(args, name, fallback, minimum, maximum) {
 }
 
 function booleanFlag(args, name, fallback) {
-  const value = stringFlag(args, name, fallback ? "on" : "off");
+  const value = stringFlag(args, name);
+  if (value === undefined) return fallback;
   if (!["on", "off"].includes(value)) throw new Error(`${name} must be on or off`);
   return value === "on";
 }

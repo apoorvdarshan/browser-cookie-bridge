@@ -109,6 +109,10 @@ async function importIntoTarget(status) {
     throw new Error("Invalid encrypted transfer contents.");
   }
   const { onlyDomains = [], targetStoreId, dryRun = false } = status.transferOptions || {};
+  if (targetStoreId !== undefined && !(await targetStoreAvailable(targetStoreId))) {
+    await complete({ runId: status.runId, blocked: true, reasons: { target_store_unavailable: 1 } });
+    return;
+  }
   const plan = BCBCookies.plan(payload.cookies, { onlyDomains, targetStoreId });
   const history = payload.history.filter((item) => item && selectedURL(item.url, onlyDomains));
   const summary = {
@@ -163,6 +167,16 @@ async function importIntoTarget(status) {
   }
 
   await complete({ ...summary, imported, failed, verified: imported, historyImported, historyFailed, historySkipped });
+}
+
+async function targetStoreAvailable(id) {
+  try {
+    const stores = await chrome.cookies.getAllCookieStores();
+    return stores.some((store) => store.id === id);
+  } catch {
+    // If the browser cannot confirm the store, block the whole batch, including history.
+    return false;
+  }
 }
 
 function complete(summary) {

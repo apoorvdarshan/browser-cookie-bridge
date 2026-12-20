@@ -278,7 +278,8 @@ function safeReasons(input) {
   const result = {};
   const allowed = ["invalid_cookie", "unknown_attribute", "invalid_domain", "invalid_flags", "invalid_path",
     "invalid_same_site", "invalid_prefix", "invalid_expiration", "expired", "domain_excluded",
-    "invalid_isolation", "isolation_unsupported", "invalid_partition", "partition_unsupported", "ancestor_unsupported"];
+    "invalid_isolation", "isolation_unsupported", "invalid_partition", "partition_unsupported", "ancestor_unsupported",
+    "target_store_unavailable"];
   for (const key of allowed) {
     if (positiveInteger(input?.[key])) result[key] = input[key];
   }
