@@ -12,7 +12,7 @@ const fixture = {
   hostOnly: true, path: "/", secure: true, httpOnly: true, sameSite: "lax", session: true, storeId: "source-store",
 };
 
-function worker({ browser, port, cookies = [], history = [], resultOverride = {}, workerKey = key }) {
+function worker({ browser, port, cookies = [], history = [], resultOverride = {}, workerKey = key, afterWrite = () => {} }) {
   const writes = [], queries = [], historyWrites = [], wire = [];
   const listener = { addListener() {} };
   const context = vm.createContext({
@@ -34,6 +34,7 @@ function worker({ browser, port, cookies = [], history = [], resultOverride = {}
         },
         async set(details) {
           writes.push(details);
+          await afterWrite();
           return {
             ...details, domain: details.domain || new URL(details.url).hostname,
             hostOnly: details.domain === undefined, session: details.expirationDate === undefined,
@@ -123,4 +124,17 @@ test("native API attribute mismatch is reported as a failure, never a verified i
 
 test("a mismatched configured destination key prevents all native writes", async (t) => {
   await assert.rejects(transfer(t, { workerKey: Buffer.alloc(32, 99).toString("base64") }), /could not finish the import/);
+});
+
+test("mid-batch cancellation prevents subsequent native mutations", async (t) => {
+  const broker = createBroker({ token, port: 0, sourceBrowser: "brave", targetBrowser: "chrome", timeoutMs: 5000 });
+  t.after(() => broker.close());
+  const port = await broker.listen();
+  const source = worker({ browser: "brave", port, cookies: [fixture, { ...fixture, name: "second-fixture" }] });
+  const target = worker({ browser: "chrome", port, afterWrite: () => broker.cancel() });
+  const completion = assert.rejects(broker.completion, /Transfer cancelled/);
+  await source.run();
+  await target.run();
+  await completion;
+  assert.equal(target.writes.length, 1);
 });

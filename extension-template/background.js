@@ -133,6 +133,7 @@ async function importIntoTarget(status) {
     : [];
   const existingHistoryURLs = new Set(existingHistory.map((item) => item.url));
   for (const details of plan.details) {
+    await requireActiveTransfer(status);
     try {
       const result = await chrome.cookies.set(details);
       if (storedAsRequested(result, details)) imported += 1;
@@ -143,6 +144,7 @@ async function importIntoTarget(status) {
   }
 
   for (const item of history) {
+    await requireActiveTransfer(status);
     try {
       if (!item || typeof item.url !== "string" || !/^https?:\/\//.test(item.url)) {
         historySkipped += 1;
@@ -165,6 +167,13 @@ async function importIntoTarget(status) {
 
 function complete(summary) {
   return request("/v2/complete", { method: "POST", body: JSON.stringify(summary) });
+}
+
+async function requireActiveTransfer(status) {
+  const current = await request("/v2/status");
+  if (current?.runId !== status.runId || !current.targetNeeded) {
+    throw new Error("Transfer is no longer active.");
+  }
 }
 
 function selectedURL(value, domains) {

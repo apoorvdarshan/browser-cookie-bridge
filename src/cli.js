@@ -305,7 +305,6 @@ async function sync(args, { signal } = {}) {
   const transferOptions = parseTransferOptions(args);
   const scoped = args.some((arg) => ["--secure-only", "--dry-run", "--domains", "--source-store", "--target-store"].includes(arg));
   if (scoped) requireSecureRoute(config.sourceBrowser || "brave", target);
-  if (scoped && config.imports?.siteStorage) throw new Error("Full site data is not supported by the native extension route. Turn off Full site data before preview or protected transfer.");
   const seconds = integerFlag(args, "--timeout", target === "browserless" ? 900 : 300, 5, 3600);
   const directTarget = isDirectTarget(target);
   if (target === "grok-bot") {
@@ -410,7 +409,7 @@ async function sync(args, { signal } = {}) {
   const broker = createBroker({
     token: config.token,
     port: config.port,
-    imports: config.imports || { cookies: true, history: false },
+    imports: nativeTransferImports(config.imports),
     sourceBrowser: config.sourceBrowser || "brave",
     targetBrowser: config.targetBrowser || "codex",
     timeoutMs: seconds * 1000,
@@ -448,6 +447,11 @@ export function requireSecureRoute(source, target) {
     throw new Error(`Protected transfer is unavailable for this route (${capability.blockReason}). Run capabilities for supported native integrations.`);
   }
   return capability;
+}
+
+export function nativeTransferImports(imports) {
+  // Full site data is a remembered Codex-only choice, hidden for browser targets.
+  return { cookies: imports?.cookies !== false, history: imports?.history === true };
 }
 
 export function requireClosedCodexSource({

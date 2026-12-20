@@ -58,6 +58,9 @@ erased. Native API use does not certify encryption at rest on every browser or O
 Protocol v1 extensions cannot transfer through the v2 relay. Reload both extensions
 after setup; there is no plaintext fallback. Cancellation, failure, completion,
 or timeout closes the relay and releases its envelope.
+The destination checks that the same transfer is still active before each native
+cookie/history write. Cancellation stops subsequent writes at the next check;
+an already-started native call may finish, and earlier writes are not rolled back.
 
 ## Compatibility and completion
 

@@ -881,7 +881,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
   }
 
   func previewTransfer() {
-    guard !isSyncing, selectedTargetBrowser != nil else { return }
+    guard !isSyncing, !isWorking, selectedTargetBrowser != nil else { return }
     updateEndpointRunningStatus()
     guard !syncBlocked else { return }
     startSync(showMenuBarAlert: false, reopenCodexOnSuccess: false, previewOnly: true)
