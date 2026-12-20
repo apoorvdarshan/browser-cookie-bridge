@@ -75,10 +75,11 @@ test("extension failures return an actionable endpoint-specific error", async ()
   const broker = createBroker({ token, port, sourceBrowser: "brave", targetBrowser: "comet", timeoutMs: 5_000 });
   const completion = assert.rejects(broker.completion, /Comet could not finish the import.*allow site access/);
   await broker.listen();
+  const status = await fetch(`http://127.0.0.1:${port}/v2/status`, { headers: { Authorization: `Bearer ${token}` } }).then((response) => response.json());
   const response = await fetch(`http://127.0.0.1:${port}/v2/failure`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ endpoint: "target", message: "Permission denied\nfor cookies" }),
+    body: JSON.stringify({ runId: status.runId, endpoint: "target", message: "Permission denied\nfor cookies" }),
   });
   assert.equal(response.status, 202);
   await completion;
@@ -99,6 +100,24 @@ test("cancel settles an active transfer without waiting for its timeout", async 
   const broker = createBroker({ token: "cancel", port: 0, timeoutMs: 5000 });
   await broker.listen();
   const completion = assert.rejects(broker.completion, /^Error: Transfer cancelled\.$/);
+  broker.cancel();
+  await completion;
+});
+
+test("a delayed failure from a previous run does not cancel the current transfer", async (t) => {
+  const broker = createBroker({ token: "retry", port: 0, timeoutMs: 5000 });
+  t.after(() => broker.close());
+  const port = await broker.listen();
+  const headers = { Authorization: "Bearer retry", "Content-Type": "application/json" };
+  const status = await fetch(`http://127.0.0.1:${port}/v2/status`, { headers }).then((response) => response.json());
+  const stale = await fetch(`http://127.0.0.1:${port}/v2/failure`, {
+    method: "POST", headers, body: JSON.stringify({ endpoint: "target", runId: "previous-run" }),
+  });
+  assert.equal(stale.status, 400);
+  const current = await fetch(`http://127.0.0.1:${port}/v2/status`, { headers }).then((response) => response.json());
+  assert.equal(current.runId, status.runId);
+  assert.equal(current.sourceNeeded, true);
+  const completion = assert.rejects(broker.completion, /Transfer cancelled/);
   broker.cancel();
   await completion;
 });

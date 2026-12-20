@@ -38,7 +38,7 @@ async function runSync() {
       try {
         await sendSourceData(status);
       } catch (error) {
-        await reportFailure("source", error);
+        await reportFailure("source", error, status.runId);
         return;
       }
     }
@@ -46,7 +46,7 @@ async function runSync() {
       try {
         await importIntoTarget(status);
       } catch (error) {
-        await reportFailure("target", error);
+        await reportFailure("target", error, status.runId);
       }
     }
   } finally {
@@ -54,12 +54,12 @@ async function runSync() {
   }
 }
 
-async function reportFailure(endpoint, error) {
+async function reportFailure(endpoint, error, runId) {
   try {
     await request("/v2/failure", {
       method: "POST",
       // Browser errors can contain credential-bearing input. Send only the role.
-      body: JSON.stringify({ endpoint }),
+      body: JSON.stringify({ endpoint, runId }),
     });
   } catch {
     // The broker may already have closed after accepting the failure.

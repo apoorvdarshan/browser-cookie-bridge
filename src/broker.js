@@ -68,6 +68,7 @@ export function createBroker({
 
       if (request.method === "POST" && url.pathname === "/v2/failure") {
         const body = await readJson(request);
+        if (body.runId !== state.runId) throw new ClientError("failure reports must refer to the current transfer");
         const endpoint = body.endpoint === "source" ? "source" : body.endpoint === "target" ? "target" : null;
         if (!endpoint) throw new ClientError("endpoint must be source or target");
         const browser = endpoint === "source" ? sourceBrowser : targetBrowser;
