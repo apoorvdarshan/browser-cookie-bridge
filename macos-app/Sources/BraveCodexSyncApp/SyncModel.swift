@@ -880,6 +880,13 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
     )
   }
 
+  func previewTransfer() {
+    guard !isSyncing, !isWorking, selectedTargetBrowser != nil else { return }
+    updateEndpointRunningStatus()
+    guard !syncBlocked else { return }
+    startSync(showMenuBarAlert: false, reopenCodexOnSuccess: false, previewOnly: true)
+  }
+
   func syncNow(showMenuBarAlert: Bool = false) {
     guard !isSyncing else {
       if isBrowserlessTarget {
@@ -1101,15 +1108,16 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
     showingOperationResult = true
   }
 
-  private func startSync(showMenuBarAlert: Bool, reopenCodexOnSuccess: Bool, reopenSourceOnSuccess: Bool = false, grokBotOutputPath: String? = nil) {
+  private func startSync(showMenuBarAlert: Bool, reopenCodexOnSuccess: Bool, reopenSourceOnSuccess: Bool = false, grokBotOutputPath: String? = nil, previewOnly: Bool = false) {
+    guard !previewOnly || selectedTargetBrowser != nil else { return }
     isSyncing = true
     uploadCanceling = false
     showingOperationResult = false
     state = .syncing
-    primaryStatus = isGrokBotTarget
+    primaryStatus = previewOnly ? "Checking transfer compatibility" : isGrokBotTarget
       ? "Creating Grok Bot transfer file"
       : isBrowserlessTarget ? "Uploading authenticated state" : "Transferring selected data"
-    secondaryStatus = isGrokBotTarget
+    secondaryStatus = previewOnly ? "Both browsers stay open; no cookie or history changes will be made" : isGrokBotTarget
       ? "Encrypting selected cookie sessions from \(selectedBrowser.name)…"
       : isDirectTarget
       ? "Backing up \(targetName) and merging \(selectedBrowser.name) locally…"
@@ -1118,6 +1126,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
         : "Waiting for \(selectedBrowser.name) and \(targetName)…"
     var environment: [String: String] = [:]
     var arguments = ["sync", "--timeout", isBrowserlessTarget ? "900" : "300"]
+    if previewOnly { arguments = ["secure-sync", "--dry-run", "--timeout", "300"] }
     if let grokBotOutputPath {
       activeGrokBotOutputPath = grokBotOutputPath
       arguments.append(contentsOf: ["--output", grokBotOutputPath])
@@ -1193,7 +1202,7 @@ On your Grok Bot cloud computer only — do not access my local Mac and do not p
       if canceled {
         self.showResult(.canceled, "Browserless upload canceled", "No cloud profile was changed; temporary profile data was removed")
       } else if success {
-        let primary = self.isBrowserlessTarget
+        let primary = previewOnly ? "Preview complete" : self.isBrowserlessTarget
           ? (partial ? "Browserless profile uploaded with omissions" : "Browserless profile uploaded")
           : self.isDirectTarget
           ? (partial ? "\(self.targetName) sync completed with warnings" : "\(self.targetName) sessions updated")

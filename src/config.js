@@ -43,6 +43,7 @@ export function installConfig({ home, hour = 9, minute = 0, nodePath = process.e
   const config = {
     version: 2,
     token: existing.token || crypto.randomBytes(32).toString("base64url"),
+    channelKey: validChannelKey(existing.channelKey) ? existing.channelKey : crypto.randomBytes(32).toString("base64"),
     port: existing.port || DEFAULT_PORT,
     nodePath,
     sourceBrowser,
@@ -118,9 +119,10 @@ export function updatePreferences({
     rememberedImports.history = config.imports?.history === true;
     rememberedImports.siteStorage = config.imports?.siteStorage === true;
   }
-  const leavingCursor = previousTarget === "cursor" && targetBrowser !== "cursor";
-  const effectiveHistory = leavingCursor ? rememberedImports.history : Boolean(history);
-  const effectiveSiteStorage = leavingCursor ? rememberedImports.siteStorage : Boolean(siteStorage);
+  // Restore a remembered choice only when the caller omitted that option.
+  const defaults = previousTarget === "cursor" ? rememberedImports : config.imports;
+  const effectiveHistory = history ?? (defaults?.history === true);
+  const effectiveSiteStorage = siteStorage ?? (defaults?.siteStorage === true);
   config.sourceBrowser = sourceBrowser;
   config.targetBrowser = targetBrowser;
   config.imports = {
@@ -197,18 +199,24 @@ function installExtension(config, home, browser, role) {
   const target = installedExtensionDir(home, browser);
   fs.mkdirSync(target, { recursive: true, mode: 0o700 });
 
-  for (const name of ["manifest.json", "background.js"]) {
+  for (const name of ["manifest.json", "background.js", "secure-channel.js", "cookie-plan.js"]) {
     fs.copyFileSync(path.join(source, name), path.join(target, name));
   }
 
   const generated = [
     "// Generated locally by Browser Cookie Bridge. Do not share this file.",
-    `globalThis.SYNC_CONFIG = ${JSON.stringify({ token: config.token, port: config.port })};`,
+    `globalThis.SYNC_CONFIG = ${JSON.stringify({ token: config.token, port: config.port, channelKey: config.channelKey })};`,
     `globalThis.SYNC_ROLE = ${JSON.stringify(role)};`,
     `globalThis.SYNC_BROWSER = ${JSON.stringify(browser)};`,
     "",
   ].join("\n");
   fs.writeFileSync(path.join(target, "config.js"), generated, { mode: 0o600 });
+  fs.chmodSync(path.join(target, "config.js"), 0o600);
+}
+
+export function validChannelKey(value) {
+  return typeof value === "string" && /^[A-Za-z0-9+/]{43}=$/.test(value)
+    && Buffer.from(value, "base64").length === 32 && Buffer.from(value, "base64").toString("base64") === value;
 }
 
 function writePrivateJson(target, value) {

@@ -27,6 +27,7 @@ git clone https://github.com/apoorvdarshan/browser-cookie-bridge.git
 cd browser-cookie-bridge
 npm test
 npm run check
+npm run test:web-worker
 ```
 
 Build and install the native app into your user Applications folder:
@@ -64,11 +65,12 @@ Please do not mix unrelated refactors, generated artifacts, or formatting churn 
 
 ## Validate your work
 
-Run both required checks:
+Run the required JavaScript checks:
 
 ```bash
 npm test
 npm run check
+npm run test:web-worker
 ```
 
 For native UI changes, also build and open the app:
@@ -113,7 +115,8 @@ Changes must preserve these guarantees:
 - Generated broker tokens and configuration files keep user-only permissions.
 - Direct embedded-browser changes are made through a destination-specific backup and working copy, followed by SQLite integrity checks.
 - Unknown required embedded-browser database schemas fail closed instead of being modified optimistically.
-- The app never force-quits a source or destination browser.
+- Browser-to-browser transfers and previews keep both browsers open. Existing manual Codex restart options require the user's explicit selection; scheduled and login transfers never force-quit applications.
+- The protected extension route uses native cookie APIs and encrypted protocol v2. Unsupported attributes stop the batch before writes; plaintext fallback and silent partition/isolation changes are not permitted.
 - Passwords, bookmarks, autofill, payment data, and iCloud Keychain remain out of scope.
 
 Do not add analytics, telemetry, remote relays, or third-party data collection without prior discussion and explicit documentation.

@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "130",
   "name": "Browser Cookie Bridge",
   "version": "1.6.0",
   "description": "Transfers selected browser data locally between supported browsers and embedded app browsers.",

@@ -1,10 +1,47 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { installConfig, installRuntime, readConfig, updatePreferences } from "../src/config.js";
+import { installConfig, installRuntime, readConfig, updatePreferences, validChannelKey } from "../src/config.js";
 import { installedExtensionDir, SOURCE_BROWSERS } from "../src/paths.js";
+
+test("setup maintains a separate private channel key and installs the complete encrypted worker", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "browser-secure-config-"));
+  try {
+    const first = installConfig({ home });
+    assert.equal(validChannelKey(first.channelKey), true);
+    assert.notEqual(first.channelKey, first.token);
+    const extension = installedExtensionDir(home, "brave");
+    for (const file of ["background.js", "secure-channel.js", "cookie-plan.js"]) {
+      assert.equal(fs.existsSync(path.join(extension, file)), true);
+    }
+    fs.chmodSync(path.join(extension, "config.js"), 0o644);
+    const again = installConfig({ home });
+    assert.equal(again.channelKey, first.channelKey);
+    assert.equal(fs.statSync(path.join(extension, "config.js")).mode & 0o777, 0o600);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("legacy setup gains a channel key without replacing the broker identity", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "browser-secure-migration-"));
+  try {
+    const first = installConfig({ home });
+    const configFile = path.join(home, "Library", "Application Support", "BraveCodexCookieSync", "config.json");
+    const legacy = { ...first };
+    delete legacy.channelKey;
+    fs.writeFileSync(configFile, JSON.stringify(legacy));
+    const migrated = installConfig({ home });
+    assert.equal(migrated.token, first.token);
+    assert.equal(validChannelKey(migrated.channelKey), true);
+    assert.equal(validChannelKey("invalid"), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test("preferences default to cookies and persist source and history choices", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "browser-codex-sync-"));
@@ -121,8 +158,6 @@ test("Cursor is a direct destination without history or an extension", () => {
       sourceBrowser: "brave",
       targetBrowser: "codex",
       cookies: true,
-      history: false,
-      siteStorage: false,
       menuBar: true,
       openAtLogin: true,
       autoCheckUpdates: true,
@@ -132,6 +167,25 @@ test("Cursor is a direct destination without history or an extension", () => {
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("leaving Cursor honors explicit CLI choices and restores only omitted options", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "browser-choices-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  installConfig({ home });
+  const preferences = (...args) => execFileSync(process.execPath, [
+    path.resolve(import.meta.dirname, "../bin/brave-codex-cookie-sync.js"), "preferences", ...args,
+  ], { env: { ...process.env, HOME: home } });
+  preferences("--target", "codex", "--history", "on", "--site-storage", "on");
+  preferences("--target", "cursor");
+  installConfig({ home });
+  preferences("--target", "chrome", "--history", "off");
+  const updated = readConfig(home);
+  assert.equal(updated.imports.history, false);
+  assert.equal(updated.imports.siteStorage, true);
+  preferences("--target", "cursor");
+  preferences("--target", "codex", "--site-storage", "off");
+  assert.deepEqual(readConfig(home).rememberedImports, { history: false, siteStorage: false });
 });
 
 test("a bundled runtime installs without Swift or Xcode source files", () => {

@@ -12,6 +12,7 @@ export function createBroker({
   imports = { cookies: true, history: false },
   sourceBrowser = "brave",
   targetBrowser = "codex",
+  transferOptions = {},
   onEvent = () => {},
 }) {
   const state = {
@@ -46,7 +47,11 @@ export function createBroker({
       }
 
       const url = new URL(request.url, `http://${host}:${port}`);
-      if (request.method === "GET" && url.pathname === "/v1/status") {
+      if (url.pathname.startsWith("/v1/")) {
+        sendJson(response, 409, { error: "Reload both extensions after running setup; encrypted protocol v2 is required." });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/v2/status") {
         recordPresence(request, state, sourceBrowser, targetBrowser);
         sendJson(response, 200, {
           runId: state.runId,
@@ -55,42 +60,44 @@ export function createBroker({
           imports,
           sourceBrowser,
           targetBrowser,
+          protocolVersion: 2,
+          transferOptions,
         });
         return;
       }
 
-      if (request.method === "POST" && url.pathname === "/v1/failure") {
+      if (request.method === "POST" && url.pathname === "/v2/failure") {
         const body = await readJson(request);
+        if (body.runId !== state.runId) throw new ClientError("failure reports must refer to the current transfer");
         const endpoint = body.endpoint === "source" ? "source" : body.endpoint === "target" ? "target" : null;
         if (!endpoint) throw new ClientError("endpoint must be source or target");
         const browser = endpoint === "source" ? sourceBrowser : targetBrowser;
-        const detail = safeDetail(body.message);
         const action = endpoint === "source"
           ? `${browserName(browser)} could not read the selected data. Reload Browser Cookie Bridge on its Extensions page, allow Cookies/History access, and try again.`
           : `${browserName(browser)} could not finish the import. Reload Browser Cookie Bridge on its Extensions page, allow site access, and try again.`;
-        const error = new Error(detail ? `${action} Browser message: ${detail}` : action);
+        const error = new Error(action);
         onEvent({ type: "failure", endpoint, browser, message: error.message });
         rejectCompletion(error);
         sendJson(response, 202, { accepted: true });
         return;
       }
 
-      if (request.method === "POST" && url.pathname === "/v1/source") {
+      if (request.method === "POST" && url.pathname === "/v2/source") {
         const body = await readJson(request);
-        if (!Array.isArray(body.cookies) || !Array.isArray(body.history)) {
-          throw new ClientError("cookies and history must be arrays");
+        if (body.runId !== state.runId || !validEnvelope(body.envelope)) {
+          throw new ClientError("a current encrypted v2 envelope is required");
         }
-        state.payload = { cookies: body.cookies, history: body.history };
-        onEvent({ type: "source", cookies: body.cookies.length, history: body.history.length });
+        if (state.payload !== null || state.completed) throw new ClientError("the source payload has already been received");
+        state.payload = { envelope: body.envelope };
+        onEvent({ type: "source", encrypted: true });
         sendJson(response, 202, {
-          acceptedCookies: body.cookies.length,
-          acceptedHistory: body.history.length,
+          accepted: true,
           runId: state.runId,
         });
         return;
       }
 
-      if (request.method === "GET" && url.pathname === "/v1/payload") {
+      if (request.method === "GET" && url.pathname === "/v2/payload") {
         if (state.payload === null) {
           sendJson(response, 204, null);
           return;
@@ -99,8 +106,11 @@ export function createBroker({
         return;
       }
 
-      if (request.method === "POST" && url.pathname === "/v1/complete") {
+      if (request.method === "POST" && url.pathname === "/v2/complete") {
         const body = await readJson(request);
+        if (body.runId !== state.runId || state.payload === null || state.completed) {
+          throw new ClientError("completion requires the current encrypted transfer");
+        }
         state.completed = true;
         state.result = {
           imported: positiveInteger(body.imported),
@@ -109,6 +119,13 @@ export function createBroker({
           historyImported: positiveInteger(body.historyImported),
           historyFailed: positiveInteger(body.historyFailed),
           historySkipped: positiveInteger(body.historySkipped),
+          planned: positiveInteger(body.planned),
+          historyPlanned: positiveInteger(body.historyPlanned),
+          unsupported: positiveInteger(body.unsupported),
+          verified: positiveInteger(body.verified),
+          dryRun: transferOptions.dryRun === true,
+          blocked: body.blocked === true,
+          reasons: safeReasons(body.reasons),
         };
         state.payload = null;
         onEvent({ type: "complete", ...state.result });
@@ -133,6 +150,7 @@ export function createBroker({
 
   completion.finally(() => {
     clearTimeout(timer);
+    state.payload = null;
     server.close();
   }).catch(() => {});
 
@@ -143,11 +161,16 @@ export function createBroker({
         server.listen(port, host, resolve);
       });
       onEvent({ type: "listening", host, port, runId: state.runId });
+      return server.address().port;
     },
     close() {
       clearTimeout(timer);
       state.payload = null;
       server.close();
+    },
+    cancel() {
+      state.payload = null;
+      rejectCompletion(new Error("Transfer cancelled."));
     },
     completion,
   };
@@ -241,9 +264,26 @@ function browserName(browser) {
   })[browser] || browser;
 }
 
-function safeDetail(value) {
-  if (typeof value !== "string") return "";
-  return value.replace(/[\r\n\t]+/g, " ").trim().slice(0, 240);
+function validEnvelope(envelope) {
+  return envelope && typeof envelope === "object" && !Array.isArray(envelope)
+    && Object.keys(envelope).length === 4
+    && envelope.version === 2 && envelope.algorithm === "AES-GCM"
+    && typeof envelope.iv === "string" && /^[A-Za-z0-9+/]{16}$/.test(envelope.iv)
+    && typeof envelope.ciphertext === "string" && envelope.ciphertext.length >= 24
+    && envelope.ciphertext.length <= Math.ceil((32 * 1024 * 1024 + 16) / 3) * 4
+    && envelope.ciphertext.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(envelope.ciphertext);
+}
+
+function safeReasons(input) {
+  const result = {};
+  const allowed = ["invalid_cookie", "unknown_attribute", "invalid_domain", "invalid_flags", "invalid_path",
+    "invalid_same_site", "invalid_prefix", "invalid_expiration", "expired", "domain_excluded",
+    "invalid_isolation", "isolation_unsupported", "invalid_partition", "partition_unsupported", "ancestor_unsupported",
+    "target_store_unavailable"];
+  for (const key of allowed) {
+    if (positiveInteger(input?.[key])) result[key] = input[key];
+  }
+  return result;
 }
 
 class ClientError extends Error {}
