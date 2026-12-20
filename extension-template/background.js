@@ -1,6 +1,6 @@
-/* global SYNC_BROWSER, SYNC_CONFIG, SYNC_ROLE */
+/* global SYNC_BROWSER, SYNC_CONFIG, SYNC_ROLE, BCBChannel, BCBCookies */
 
-importScripts("config.js");
+importScripts("config.js", "secure-channel.js", "cookie-plan.js");
 
 const ALARM_NAME = "brave-codex-cookie-sync";
 let running = false;
@@ -26,16 +26,17 @@ async function runSync() {
   running = true;
   let status;
   try {
-    status = await request("/v1/status");
+    status = await request("/v2/status");
   } catch {
     // The broker normally exists only during a scheduled or manual sync.
     running = false;
     return;
   }
   try {
+    if (status.protocolVersion !== BCBChannel.VERSION || !SYNC_CONFIG.channelKey) return;
     if (SYNC_ROLE === "browser" && SYNC_BROWSER === status.sourceBrowser && status.sourceNeeded) {
       try {
-        await sendSourceData(status.imports);
+        await sendSourceData(status);
       } catch (error) {
         await reportFailure("source", error);
         return;
@@ -43,7 +44,7 @@ async function runSync() {
     }
     if (SYNC_BROWSER === status.targetBrowser && status.targetNeeded) {
       try {
-        await importIntoTarget();
+        await importIntoTarget(status);
       } catch (error) {
         await reportFailure("target", error);
       }
@@ -55,78 +56,93 @@ async function runSync() {
 
 async function reportFailure(endpoint, error) {
   try {
-    await request("/v1/failure", {
+    await request("/v2/failure", {
       method: "POST",
-      body: JSON.stringify({ endpoint, message: error instanceof Error ? error.message : String(error) }),
+      // Browser errors can contain credential-bearing input. Send only the role.
+      body: JSON.stringify({ endpoint }),
     });
   } catch {
     // The broker may already have closed after accepting the failure.
   }
 }
 
-async function sendSourceData(imports) {
+async function sendSourceData(status) {
+  const { imports } = status;
+  const { onlyDomains = [], sourceStoreId } = status.transferOptions || {};
   let transferableCookies = [];
   let transferableHistory = [];
   if (imports.cookies) {
-    const cookies = await chrome.cookies.getAll({});
-    transferableCookies = cookies
-      .filter((cookie) => !cookie.expirationDate || cookie.expirationDate > Date.now() / 1000)
-      .map((cookie) => ({
-        name: cookie.name,
-        value: cookie.value,
-        domain: cookie.domain,
-        hostOnly: cookie.hostOnly,
-        path: cookie.path,
-        secure: cookie.secure,
-        httpOnly: cookie.httpOnly,
-        sameSite: cookie.sameSite,
-        session: cookie.session,
-        expirationDate: cookie.expirationDate,
-        partitionKey: cookie.partitionKey,
-      }));
+    const unique = new Map();
+    for (const domain of onlyDomains.length ? onlyDomains : [undefined]) {
+      const query = { ...(domain ? { domain } : {}), ...(sourceStoreId ? { storeId: sourceStoreId } : {}) };
+      // Default queries omit partitioned cookies. Query both sets and deduplicate.
+      for (const filter of [query, { ...query, partitionKey: {} }]) {
+        for (const cookie of await chrome.cookies.getAll(filter)) {
+          const partition = cookie.partitionKey;
+          const id = JSON.stringify([cookie.name, cookie.domain, cookie.path, cookie.storeId,
+            partition?.topLevelSite ?? null, partition?.hasCrossSiteAncestor ?? null]);
+          unique.set(id, cookie);
+        }
+      }
+    }
+    transferableCookies = [...unique.values()];
   }
   if (imports.history) {
     const history = await chrome.history.search({ text: "", startTime: 0, maxResults: 50_000 });
     transferableHistory = history
       .filter((item) => typeof item.url === "string" && /^https?:\/\//.test(item.url))
+      .filter((item) => selectedURL(item.url, onlyDomains))
       .map((item) => ({ url: item.url }));
   }
-  await request("/v1/source", {
+  const envelope = await BCBChannel.seal({ cookies: transferableCookies, history: transferableHistory }, SYNC_CONFIG.channelKey, status);
+  await request("/v2/source", {
     method: "POST",
-    body: JSON.stringify({ cookies: transferableCookies, history: transferableHistory }),
+    body: JSON.stringify({ runId: status.runId, envelope }),
   });
 }
 
-async function importIntoTarget() {
-  const payload = await request("/v1/payload");
-  if (!payload || !Array.isArray(payload.cookies) || !Array.isArray(payload.history)) return;
+async function importIntoTarget(status) {
+  const transfer = await request("/v2/payload");
+  if (!transfer || transfer.runId !== status.runId) return;
+  const payload = await BCBChannel.open(transfer.envelope, SYNC_CONFIG.channelKey, status);
+  if (!Array.isArray(payload.cookies) || !Array.isArray(payload.history) || payload.history.length > 50_000) {
+    throw new Error("Invalid encrypted transfer contents.");
+  }
+  const { onlyDomains = [], targetStoreId, dryRun = false } = status.transferOptions || {};
+  const plan = BCBCookies.plan(payload.cookies, { onlyDomains, targetStoreId });
+  const history = payload.history.filter((item) => item && selectedURL(item.url, onlyDomains));
+  const summary = {
+    runId: status.runId, planned: plan.details.length, historyPlanned: history.length,
+    unsupported: plan.unsupported, reasons: plan.reasons, skipped: plan.skipped,
+    blocked: plan.unsupported > 0, dryRun, imported: 0, failed: 0, verified: 0,
+    historyImported: 0, historyFailed: 0, historySkipped: payload.history.length - history.length,
+  };
+  // Preflight the entire batch before the first native API mutation.
+  if (dryRun || summary.blocked) {
+    await complete(summary);
+    return;
+  }
 
   let imported = 0;
   let failed = 0;
-  let skipped = 0;
   let historyImported = 0;
   let historyFailed = 0;
-  let historySkipped = 0;
-  const existingHistory = payload.history.length
+  let historySkipped = summary.historySkipped;
+  const existingHistory = history.length
     ? await chrome.history.search({ text: "", startTime: 0, maxResults: 50_000 })
     : [];
   const existingHistoryURLs = new Set(existingHistory.map((item) => item.url));
-  for (const cookie of payload.cookies) {
+  for (const details of plan.details) {
     try {
-      const details = cookieSetDetails(cookie);
-      if (!details) {
-        skipped += 1;
-        continue;
-      }
       const result = await chrome.cookies.set(details);
-      if (result) imported += 1;
+      if (storedAsRequested(result, details)) imported += 1;
       else failed += 1;
     } catch {
       failed += 1;
     }
   }
 
-  for (const item of payload.history) {
+  for (const item of history) {
     try {
       if (!item || typeof item.url !== "string" || !/^https?:\/\//.test(item.url)) {
         historySkipped += 1;
@@ -144,38 +160,37 @@ async function importIntoTarget() {
     }
   }
 
-  await request("/v1/complete", {
-    method: "POST",
-    body: JSON.stringify({ imported, failed, skipped, historyImported, historyFailed, historySkipped }),
-  });
+  await complete({ ...summary, imported, failed, verified: imported, historyImported, historyFailed, historySkipped });
 }
 
-function cookieSetDetails(cookie) {
-  if (!cookie || typeof cookie.name !== "string" || typeof cookie.value !== "string") return null;
-  if (typeof cookie.domain !== "string" || !cookie.domain) return null;
-  const host = cookie.domain.replace(/^\./, "");
-  if (!host || host.includes("/") || host.includes(":")) return null;
+function complete(summary) {
+  return request("/v2/complete", { method: "POST", body: JSON.stringify(summary) });
+}
 
-  const details = {
-    url: `${cookie.secure ? "https" : "http"}://${host}/`,
-    name: cookie.name,
-    value: cookie.value,
-    path: typeof cookie.path === "string" && cookie.path.startsWith("/") ? cookie.path : "/",
-    secure: Boolean(cookie.secure),
-    httpOnly: Boolean(cookie.httpOnly),
-  };
+function selectedURL(value, domains) {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password
+      && (!domains.length || domains.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`)));
+  } catch {
+    return false;
+  }
+}
 
-  if (!cookie.hostOnly) details.domain = cookie.domain;
-  if (["no_restriction", "lax", "strict", "unspecified"].includes(cookie.sameSite)) {
-    details.sameSite = cookie.sameSite;
-  }
-  if (!cookie.session && Number.isFinite(cookie.expirationDate)) {
-    details.expirationDate = cookie.expirationDate;
-  }
-  if (cookie.partitionKey && typeof cookie.partitionKey.topLevelSite === "string") {
-    details.partitionKey = cookie.partitionKey;
-  }
-  return details;
+function storedAsRequested(cookie, details) {
+  if (!cookie || !["name", "value", "path", "secure", "httpOnly", "sameSite"].every((field) => cookie[field] === details[field])) return false;
+  if (cookie.hostOnly !== (details.domain === undefined)) return false;
+  const host = details.domain?.replace(/^\./, "").toLowerCase() || new URL(details.url).hostname;
+  if (cookie.domain?.replace(/^\./, "").toLowerCase() !== host) return false;
+  if (cookie.session !== (details.expirationDate === undefined)) return false;
+  if (details.expirationDate !== undefined && (!Number.isFinite(cookie.expirationDate)
+    || Math.abs(cookie.expirationDate - details.expirationDate) > 1)) return false;
+  if (details.storeId !== undefined && cookie.storeId !== details.storeId) return false;
+  if (cookie.partitionKey?.topLevelSite !== details.partitionKey?.topLevelSite) return false;
+  if (details.partitionKey?.hasCrossSiteAncestor !== undefined
+    && cookie.partitionKey?.hasCrossSiteAncestor !== details.partitionKey.hasCrossSiteAncestor) return false;
+  return true;
 }
 
 async function request(path, options = {}) {

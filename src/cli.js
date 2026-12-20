@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { installApp } from "./app-installer.js";
 import { createBroker } from "./broker.js";
+import { listCapabilities, transferCapabilities } from "./capabilities.js";
+import { parseTransferOptions } from "./transfer-options.js";
 import {
   CODEX_RUNNING_ERROR,
   CURSOR_RUNNING_ERROR,
@@ -17,7 +19,7 @@ import {
   grokBotSummary,
   writeGrokBotBundle,
 } from "./grok-bot-export.js";
-import { installConfig, installRuntime, readConfig, updatePreferences } from "./config.js";
+import { installConfig, installRuntime, readConfig, updatePreferences, validChannelKey } from "./config.js";
 import {
   braveCookiePaths,
   appLoginLaunchAgentPath,
@@ -55,6 +57,8 @@ Commands:
   bootstrap-bundled --app-path /Applications/Browser Cookie Bridge.app
   preferences --source brave --target codex --cookies on --history off --site-storage off --menu-bar on --auto-check-updates on --auto-restart-codex off --auto-restart-both off
   sync [--timeout 300] [--allow-cloud-upload] [--output /path/GrokBot-Import.bcbx]
+  secure-sync [--dry-run] [--domains example.com,app.example.com] [--source-store ID] [--target-store ID] [--timeout 300]
+  capabilities [--source brave --target kimi]
   browserless-preflight
   doctor
   enable-login-sync
@@ -72,6 +76,18 @@ export async function main(argv, { signal } = {}) {
       return setup(args);
     case "sync":
       return sync(args, { signal });
+    case "secure-sync":
+      if (args.includes("--output") || args.includes("--allow-cloud-upload")) {
+        throw new Error("secure-sync supports native local browser transfers only.");
+      }
+      return sync([...args, "--secure-only"], { signal });
+    case "capabilities": {
+      const source = stringFlag(args, "--source", "");
+      const target = stringFlag(args, "--target", "");
+      const result = source || target ? transferCapabilities(source, target) : listCapabilities();
+      console.log(JSON.stringify(result, null, 2));
+      return result;
+    }
     case "browserless-preflight":
       return browserlessPreflight();
     case "install-app":
@@ -286,6 +302,10 @@ async function sync(args, { signal } = {}) {
   assertMacOS();
   const config = readConfig();
   const target = config.targetBrowser || "codex";
+  const transferOptions = parseTransferOptions(args);
+  const scoped = args.some((arg) => ["--secure-only", "--dry-run", "--domains", "--source-store", "--target-store"].includes(arg));
+  if (scoped) requireSecureRoute(config.sourceBrowser || "brave", target);
+  if (scoped && config.imports?.siteStorage) throw new Error("Full site data is not supported by the native extension route. Turn off Full site data before preview or protected transfer.");
   const seconds = integerFlag(args, "--timeout", target === "browserless" ? 900 : 300, 5, 3600);
   const directTarget = isDirectTarget(target);
   if (target === "grok-bot") {
@@ -385,6 +405,8 @@ async function sync(args, { signal } = {}) {
     console.log(directTargetSummary(result));
     return result;
   }
+  if (!validChannelKey(config.channelKey)) throw new Error("Run setup --no-schedule and reload both extensions to enable encrypted transfers.");
+  if (signal?.aborted) throw new Error("Transfer cancelled.");
   const broker = createBroker({
     token: config.token,
     port: config.port,
@@ -392,11 +414,12 @@ async function sync(args, { signal } = {}) {
     sourceBrowser: config.sourceBrowser || "brave",
     targetBrowser: config.targetBrowser || "codex",
     timeoutMs: seconds * 1000,
+    transferOptions,
     onEvent(event) {
       if (event.type === "listening") {
         console.log(`Waiting for ${config.sourceBrowser || "brave"} and ${config.targetBrowser || "codex"} extensions on 127.0.0.1:${event.port}…`);
       } else if (event.type === "source") {
-        console.log(`Received ${event.cookies} cookies and ${event.history} history URLs in memory.`);
+        console.log("Received an encrypted transfer envelope in memory.");
       } else if (event.type === "complete") {
         console.log(
           `Cookies: ${event.imported} imported, ${event.skipped} skipped, ${event.failed} failed. History: ${event.historyImported} imported, ${event.historySkipped} skipped, ${event.historyFailed} failed.`,
@@ -404,10 +427,27 @@ async function sync(args, { signal } = {}) {
       }
     },
   });
-  await broker.listen();
-  const result = await broker.completion;
-  console.log(transferSummary(result));
-  return result;
+  const cancel = () => broker.cancel();
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    await broker.listen();
+    const result = await broker.completion;
+    console.log(`BCB_RECEIPT ${JSON.stringify({ protocolVersion: 2, ...result })}`);
+    console.log(transferSummary(result));
+    if (result.blocked) throw new Error("Transfer stopped before writing: unsupported cookie attributes. Review the aggregate receipt.");
+    return result;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    broker.close();
+  }
+}
+
+export function requireSecureRoute(source, target) {
+  const capability = transferCapabilities(source, target);
+  if (capability.status !== "supported") {
+    throw new Error(`Protected transfer is unavailable for this route (${capability.blockReason}). Run capabilities for supported native integrations.`);
+  }
+  return capability;
 }
 
 export function requireClosedCodexSource({
@@ -470,6 +510,8 @@ export function directTargetSummary(result) {
 }
 
 export function transferSummary(result) {
+  if (result.blocked) return `Transfer blocked before writing: ${result.unsupported} unsupported cookies. No cookie or history writes were attempted.`;
+  if (result.dryRun) return `Preview complete: ${result.planned} cookies and ${result.historyPlanned} history URLs are compatible; no writes were attempted.`;
   const failures = result.failed + result.historyFailed;
   const imported = result.imported + result.historyImported;
   const skipped = result.skipped + result.historySkipped;

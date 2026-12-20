@@ -62,6 +62,7 @@ Browser Cookie Bridge currently ships for macOS. A separate Windows app is being
 
 ## Features
 
+- 🔐 **Encrypted native-browser transfer** — browser-to-browser payloads use AES-256-GCM before reaching the local relay. Preview compatibility without writing, preserve partitioned-cookie attributes, and scope CLI transfers by domain and cookie store. See [protected transfers](docs/protected-transfers.md).
 - 🍪 **Cookie and session transfer** — cookies are enabled by default, including supported domain, path, expiry, security, `SameSite`, and partition attributes.
 - 🗃️ **Optional full site data for Codex** — replace Codex's compatible Local Storage, IndexedDB, Session Storage, service-worker, and related origin stores from a closed source profile, with backup and rollback. Off by default.
 - 🌐 **Seven Chromium browsers** — Brave, Chrome, Edge, Arc, Vivaldi, Opera, and Perplexity Comet can be sources or destinations. Brave Beta is supported as its own channel.
@@ -201,11 +202,20 @@ On the Grok Bot cloud computer the bundled importer:
 ### Browser → browser
 
 Browser-to-browser transfers use a small unpacked extension at each selected endpoint.
+The encrypted extension protocol requires Chromium 130+; after upgrading, run setup
+and reload both extensions. The relay never falls back to the previous plaintext protocol.
 
 1. Run `browser-cookie-bridge setup --no-schedule` or use the app's extension setup action.
 2. Open the extensions page in both browsers and enable **Developer mode**.
 3. Choose **Load unpacked** and select the generated `extension-<browser>` folder for each endpoint.
 4. Keep both browsers open, select the same endpoints in the app, then press **Sync now**.
+
+Use **Preview** to check compatibility before writing. For a scoped CLI transfer,
+use `secure-sync --dry-run --domains example.com`, review its aggregate receipt,
+then run `secure-sync --domains example.com`. Unsupported cookie attributes stop
+the whole batch before any write. Existing embedded-app and cloud integrations are
+outside this protected route; [the compatibility table](docs/protected-transfers.md#compatibility-and-completion)
+lists the current boundaries, including Kimi Code Desktop.
 
 Generated extensions live under `~/Library/Application Support/BraveCodexCookieSync/` and contain a random, user-only local broker token. Do not share those folders.
 
@@ -250,6 +260,8 @@ browser-cookie-bridge install-app [--no-open] [--replace-system-from-source]
 browser-cookie-bridge setup [--hour 9] [--minute 0] [--no-schedule]
 browser-cookie-bridge preferences --source brave --target codex --cookies on --history off --site-storage off --auto-restart-codex off --auto-restart-both off [--grok-bot-domains example.com]
 browser-cookie-bridge sync [--timeout 300] [--allow-cloud-upload] [--output /path/GrokBot-Import.bcbx]
+browser-cookie-bridge secure-sync [--dry-run] [--domains example.com] [--source-store ID] [--target-store ID]
+browser-cookie-bridge capabilities [--source brave --target kimi]
 browser-cookie-bridge browserless-preflight
 browser-cookie-bridge doctor
 browser-cookie-bridge enable-login-sync
@@ -265,7 +277,7 @@ Supported source IDs are `brave`, `brave-beta`, `chrome`, `edge`, `arc`, `vivald
 
 | Path | Transfer method |
 |---|---|
-| **Browser → browser** | Unpacked extensions connect to a short-lived broker on IPv4 loopback. Selected data stays in memory and is never written to logs. |
+| **Browser → browser** | Unpacked extensions encrypt the payload before sending it through a short-lived broker on IPv4 loopback. The destination validates compatibility and uses its native cookie API; the broker never receives the channel key or plaintext payload. |
 | **Browser → Codex / Cursor** | The app reads the selected local Chromium profile, creates a consistent destination SQLite backup, merges cookies into a working copy, validates it, then replaces only the embedded browser's cookie database atomically. Codex also supports optional history and full site data. Cursor import is experimental and limited to the dedicated browser-partition cookie store. |
 | **Browser → Grok Bot** | The app reads the selected local Chromium profile, encrypts cookie sessions into a `.bcbx` bundle with an embedded decryption key, and writes that file locally. You attach it to a Grok Bot; the bundled importer decrypts and injects cookies on the cloud computer only. |
 | **Browser → Browserless** | The bundled official Browserless CLI copies a closed local profile, captures cookies/local storage/IndexedDB, and uploads it directly to the selected Browserless region. |
@@ -275,7 +287,7 @@ The broker validates a random token and extension origin, limits payload size, a
 ## Security & privacy
 
 - Cookie values and history URLs are never logged. Never paste cookie values into chat.
-- Browser-to-browser data is held only in broker memory.
+- Browser-to-browser payloads are encrypted between extension workers. The broker holds only an encrypted envelope in memory. The destination browser controls persistent storage; native API use alone is not a certification of encryption at rest on every OS.
 - Grok Bot `.bcbx` files encrypt cookie payloads with AES-256-GCM but include the decryption key inside the bundle (`decryption.key`). Treat the entire file as credentials—anyone with the bundle can read the cookies. Do not share it or paste cookie values into chat. The bundled importer decrypts automatically, reports only import counts, then deletes the unzipped files and the bundle copy. Legacy v1 bundles without an embedded key still prompt for a separate passphrase.
 - Direct-import backups are stored with user-only permissions under `~/Library/Application Support/BraveCodexCookieSync/backups/codex` or `backups/cursor`; the newest 14 per destination are retained.
 - Full site-data import is opt-in for Codex and requires both Codex and the source browser to be closed. It replaces compatible origin-storage directories rather than attempting an unsafe LevelDB merge; the previous directories are included in the same backup.

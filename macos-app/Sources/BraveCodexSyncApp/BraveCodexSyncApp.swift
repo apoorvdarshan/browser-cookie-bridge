@@ -496,6 +496,13 @@ struct SyncPanel: View {
                 .help(model.secondaryStatus)
             }
             Spacer()
+            if model.selectedTargetBrowser != nil {
+              Button("Preview") { model.previewTransfer() }
+                .buttonStyle(.bordered)
+                .disabled(model.isSyncing || model.syncBlocked)
+                .help("Check compatibility without changing cookies or history")
+                .accessibilityLabel("Preview transfer without changes")
+            }
             Button {
               if model.isBrowserlessTarget && model.isSyncing {
                 model.cancelSync()
